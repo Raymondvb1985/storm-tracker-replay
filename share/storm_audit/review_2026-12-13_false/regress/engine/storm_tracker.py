@@ -1695,7 +1695,7 @@ def main():
             for lv in ("700", "600", "500"):
                 sp, dr = Hh["wind_speed_%shPa" % lv][k0], Hh["wind_direction_%shPa" % lv][k0]
                 se += -sp * math.sin(math.radians(dr)); sn += -sp * math.cos(math.radians(dr))
-            steer = (1.0 * se / 3.0, 1.0 * sn / 3.0)          # cells run a little slower than the mean wind
+            steer = (1.2 * se / 3.0, 1.2 * sn / 3.0)          # cells run a little slower than the mean wind
             L["steer_kmh"] = round(math.hypot(*steer)); L["steer_heading"] = round((math.degrees(math.atan2(steer[0], steer[1])) + 360) % 360)
         except Exception:
             pass
