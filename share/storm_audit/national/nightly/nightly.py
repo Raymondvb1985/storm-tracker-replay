@@ -897,10 +897,23 @@ def main():
             if day is not None and nstr: day.li_all()
             nr = Near(day.strikes if day else [], w['RS'] - 6000, w['W1'] + 900)
         sets = opt('sets', SETS)
+        try:                                                     # GitHub route (2026-12-14): the dispatcher writes the sets it sent for this night
+            sx = open(os.path.join(ND, 'sets.txt')).read().strip()
+            if sx and all(c in ORDER for c in sx) and '--sets' not in sys.argv: sets = sx
+        except OSError: pass
         done = set(x['name'] for x in read_lines(ND, rewrite=True))
         todo = [p for p in plan if p[4] and p[0] not in done and p[1] in sets]
         log('plan: %d places, %d with lightning within 150 km, %d already done, %d to do; %d strikes, %d lightning pictures, folders %s' % (
             len(plan), sum(p[4] for p in plan), len(done), len(todo), nstr, state.get('li') or 0, ','.join(os.path.basename(f) for f in flds)))
+        # GitHub route (2026-12-14, /share/gh_replay_pi/night_auto.py): while the dispatcher is alive (it touches github_on every
+        # minute) and has not handed this night back (github_done), the Pi does not replay: it leaves here, plan and engine copy
+        # in place.  Home Assistant starts the runner again every 10 minutes; once the results are merged, or when the
+        # dispatcher is not alive, or three hours after the start, the runner carries on as always and writes the report.
+        if todo and not forced and '--sets' not in sys.argv and not os.path.exists(os.path.join(ND, 'github_done')):
+            try: g_age = time.time() - os.path.getmtime(os.path.join(ROOT, 'github_on'))
+            except OSError: g_age = 1e9
+            if g_age < 300 and time.time() < max(w['W1'], state['launches'][0]) + 3 * 3600:
+                log('GitHub is replaying this night (dispatcher alive %.0f s ago): leaving, %d places open' % (g_age, len(todo))); return
         cut = None
         if todo:
             ef = os.path.join(ND, 'engine', 'storm_tracker.py')
