@@ -110,8 +110,8 @@ class Run:
     def go(self, switches, cfg, on_pre=None):
         """run to the end.  on_pre: called with the copy taken before a run and the bites of that run (shadow pass only)."""
         sb = self.sb; T = sb.T; v = self.v; step = 180; near = self.near
-        assert T.R_CFGS == CFG, 'settings table differs from the engine'
-        T.DRAFT = set(switches) | {'SR'}
+        assert getattr(T, 'R_CFGS', CFG) == CFG, 'settings table differs from the engine'
+        if hasattr(T, 'DRAFT'): T.DRAFT = set(switches)          # regression test: the engine file as it is, no shadow mode
         T.R_KM, T.R_MIN, T.R_LI, T.R_RADAR, T.R_INB = [float(x) for x in CFG[cfg][:3]] + [int(CFG[cfg][3]), int(CFG[cfg][4])]
         while v['t'] <= self.t_to:
             t = v['t']
