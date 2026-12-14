@@ -1862,8 +1862,8 @@ def main():
                                  # away said "passing close in 126 min" because only its far tail's closest pass was timed
             # DRAFT K (2026-12-14, Home 19:07-19:15: a real storm "passing ~15 km / ~14 km away" was dropped for two runs when the
             # estimate wobbled past the 15 km line, then came back as "expected to HIT"): once a storm has been announced, or
-            # the place was at level 2 or higher on the last run, the near-miss line is 20 km instead of 15.
-            _k_cpa = 20 if (st.get("level", 0) >= 2 or st.get("ann_level", 0) >= 2) else 15
+            # the place was at level 2 or higher on the last run, the near-miss line is 25 km instead of 15.
+            _k_cpa = 25 if (st.get("level", 0) >= 2 or st.get("ann_level", 0) >= 2) else 15
             for q in comp:
                 dd, bb = polar(*q)
                 qe, qn = dd * math.sin(math.radians(bb)), dd * math.cos(math.radians(bb))

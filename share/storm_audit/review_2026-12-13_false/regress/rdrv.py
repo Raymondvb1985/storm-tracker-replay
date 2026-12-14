@@ -65,6 +65,19 @@ class Near:      # nightly.Near
         out.sort(); return out
 
 
+def trk_of(L):
+    """tracking database (2026-12-14): every storm the engine placed on this run - the ones it follows AND the ones it dismissed as
+    passing - with its position, verdict and the movement used, so the claims can be scored against where the storms really went"""
+    kc = ('id', 'pos', 'near_pos', 'kind', 'eta_min', 'cpa_km', 'km', 'area_km2', 'max', 'why', 'fromEdge', 'fromCore', 'stalled', 'eta_how',
+          'line_how', 'edge_rate_kmh', 'core_km', 'core_eta_min', 'core_cpa_km')
+    try:
+        cs = [{k: c[k] for k in kc if c.get(k) is not None} for c in (L.get('tracked') or []) + (L.get('passing') or []) if isinstance(c, dict)]
+        return dict(vel=L.get('vel_kmh'), src=L.get('motion_src'), conf=L.get('motion_conf'), steer=[L.get('steer_kmh'), L.get('steer_heading')],
+                    age=L.get('age_min'), c=cs)
+    except Exception as e:
+        return dict(err=str(e)[:80])
+
+
 def slim(full, st, t, nl, bite, rlog):
     L = full.get('lightning') or {}; sw = full.get('saws') or None; B = full.get('backup') or {}; sat = L.get('sat') or {}
     kt = ('id', 'km', 'compass', 'kind', 'eta_min', 'cpa_km', 'max', 'strength', 'fromEdge', 'fromCore', 'stalled', 'eta_held', 'verdict')
@@ -77,7 +90,7 @@ def slim(full, st, t, nl, bite, rlog):
                 severe=int(bool(B.get('storm_severe'))), rec=int(bool(B.get('recommended'))), why=(B.get('reason') or '')[:70],
                 rq=L.get('r_quiet'), r2=int(bool(B.get('r_released'))),
                 ann=st.get('ann_level'), cd_fired=st.get('cd_fired'), log=nl, bite=sorted(bite), r=(rlog[-1] if rlog else None),
-                hu=st.get('hu_seq') or 0, hud=st.get('hu'))
+                hu=st.get('hu_seq') or 0, hud=st.get('hu'), trk=trk_of(L))
 
 
 class Stop(BaseException): pass
