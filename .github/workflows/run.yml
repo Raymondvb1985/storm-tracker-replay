@@ -1,0 +1,55 @@
+# One workflow for every replay: draft replays (runjob.py) and nightly-audit places (gh_night.py).
+# Public view of a run: a random order id, chunk numbers, job names "chunk N", logs with counts/seconds/ok/FAILED only
+# (see crypto/ci.py), artifact names and sizes.  The recordings, the job list and the results are sealed (crypto/sealbox.py).
+name: run
+run-name: run
+on:
+  workflow_dispatch:            # the ONLY trigger: no push, no pull_request, no schedule
+    inputs:
+      order:   {description: "order id (hex)", required: true}
+      indexes: {description: "JSON list of chunk numbers, e.g. [0,1,2]", required: true}
+permissions:
+  contents: read
+jobs:
+  run:
+    name: chunk ${{ matrix.i }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        i: ${{ fromJSON(inputs.indexes) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262          # v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065      # v5
+        with: {python-version: "3.13"}
+      - name: prepare
+        env:                                 # the secrets exist ONLY in this step and (the data key) in "seal"
+          STORM_DATA_KEY: ${{ secrets.STORM_DATA_KEY }}
+          DATA_REMOTE: ${{ secrets.DATA_REMOTE }}
+          DATA_SSH_KEY: ${{ secrets.DATA_SSH_KEY }}
+          ORDER: ${{ inputs.order }}         # inputs reach the shell as environment variables, never as script text
+          INDEX: ${{ matrix.i }}
+        run: |
+          sudo ln -s "$GITHUB_WORKSPACE/share" /share
+          python3 crypto/ci.py prepare "$ORDER" "$INDEX"
+      - name: run                            # no key and no token here
+        env:
+          INDEX: ${{ matrix.i }}
+        run: python3 crypto/ci.py run "$INDEX"
+      - name: seal
+        if: always()
+        env:
+          STORM_DATA_KEY: ${{ secrets.STORM_DATA_KEY }}
+          INDEX: ${{ matrix.i }}
+        run: python3 crypto/ci.py seal "$INDEX" --to "$RUNNER_TEMP/r.seal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        if: always()
+        with:
+          name: r-${{ github.run_id }}-${{ matrix.i }}
+          path: ${{ runner.temp }}/r.seal    # only the sealed blob; never the workspace, never a cache step
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn

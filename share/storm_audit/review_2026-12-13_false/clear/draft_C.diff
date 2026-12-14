@@ -1,0 +1,53 @@
+--- release/engine_R/storm_tracker.py
++++ clear/engine_R/storm_tracker.py
+@@ -65,6 +65,14 @@
+ #       for a second storm also needs that storm inside the 30-minute stage (eta_min <= 32).  Independent of R1-R3.
+ #   SR  shadow for the replay tool: nothing changes, R_LOG / DRAFT_BITE note on which runs rq is true for each setting.
+ # With R1-R3 off nothing below runs.  The memory st["r_gs"] is written only when a switch (or SR) is on.
++# ===== DRAFT C 2026-12-14 (review_2026-12-13_false/clear) - NOT LIVE.  "Storm has passed" came a median 107 min after the last
++# ground strike within 8 km: the level was already low for 69 % of that time, and the 30-min wait kept being restarted by
++# short returns to level 2 that had no ground strike within 25 km behind them (far-off "expected to HIT", radar forecast).
++#   C1   the wait is C_MIN (20) minutes instead of 30          C1b  the wait is 15 minutes
++#   C2   a run at level 2 (not 3+, nothing over the place) restarts the wait only when there is a ground strike within C_KM
++#        (25 km) in the last 10 min or a fresh radar cell over the place now
++# Shadow (SR): DRAFT_BITE notes "C1" / "C1b" / "C2" on every run where the switch would have acted.
++C_MIN = float(_os_draft.environ.get("STORM_C_MIN", "20")); C_KM = float(_os_draft.environ.get("STORM_C_KM", "25"))
+ R_KM = float(_os_draft.environ.get("STORM_R_KM", "15"))        # ground strikes are looked for within this distance
+ R_MIN = float(_os_draft.environ.get("STORM_R_MIN", "30"))      # and must have been absent for this long
+ R_LI = float(_os_draft.environ.get("STORM_R_LI", "0.70"))      # satellite lightning within 10 km at this value still holds
+@@ -3278,6 +3286,11 @@
+                     and level >= 2 and L.get("over_home") and not st.get("over_home") and not st.get("ann_over"))
+     if _d4_head and not _d4_far: DRAFT_BITE.add("D4")
+     _d4_held_over = bool(_d4_head and _d4_far)
++    _c_wait = 15 if "C1b" in DRAFT else C_MIN if "C1" in DRAFT else ALLCLEAR_MIN          # DRAFT C
++    if level <= 1 and peak >= 2 and not L.get("stale") and st.get("clear_since"):
++        _c_el = time.time() - st["clear_since"]
++        if C_MIN * 60 < _c_el <= ALLCLEAR_MIN * 60: DRAFT_BITE.add("C1")
++        if 15 * 60 < _c_el <= ALLCLEAR_MIN * 60: DRAFT_BITE.add("C1b")
+     if debounce:
+         pass
+     elif level > ann_prev and level >= 2:          # only storms of concern notify; "Watch" is dashboard-only (user 2026-11-17)
+@@ -3304,7 +3317,7 @@
+     elif level <= 1 and peak >= 2 and not L.get("stale"):
+         if not st.get("clear_since"):
+             st["clear_since"] = time.time()
+-        elif time.time() - st["clear_since"] > ALLCLEAR_MIN * 60:
++        elif time.time() - st["clear_since"] > _c_wait * 60:
+             title = "Storm has passed"
+             st["ann_level"] = level; st["ann_ts"] = time.time()
+             msg = "All clear: the storm has moved off. Nearest lightning now %s. %s Pressure %s hPa (%s)." % (where, hail_s, W.get("pressure"), W.get("pressure_tendency", "-"))
+@@ -3317,7 +3330,13 @@
+     # has passed" ~100 min late).  It now restarts only for a real threat or two runs in a row.
+     if level >= 2 and (overhead_now or st.get("lv2_runs", 0) >= 2 or
+                        any(c_.get("kind") in ("now", "hit") and not c_.get("stalled") for c_ in tracked)):
+-        st.pop("clear_since", None)
++        _c_soft = False                                                                   # DRAFT C2
++        if level == 2 and not overhead_now and st.get("clear_since"):
++            _kxc = 111.32 * math.cos(math.radians(lat))
++            _c_gs = any(q_[0] <= 600 and math.hypot((q_[1] - lat) * 110.57, (q_[2] - lon) * _kxc) <= C_KM for q_ in (L.get("strikes") or []))
++            _c_soft = not _c_gs and not bool(saws and not saws.get("stale") and saws.get("over_now"))
++            if _c_soft: DRAFT_BITE.add("C2")
++        if not (_c_soft and "C2" in DRAFT): st.pop("clear_since", None)
+     if not debounce:                             # code review 2026-12-04: a run that was held back is not a storm that "passed"
+         st["peak"] = max(peak, level)
+     if title:

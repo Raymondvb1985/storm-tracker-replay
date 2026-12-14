@@ -1,0 +1,30 @@
+# Proves on a real runner that the sealing layer gives the same bytes as on the recorder (no data, no secret needed),
+# then that the repository secrets open a harmless canary blob from the private store.
+name: selfcheck
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262          # v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065      # v5
+        with: {python-version: "3.13"}
+      - name: tools + round trip with a throw-away key
+        run: |
+          openssl version
+          python3 --version
+          python3 crypto/runner_selfcheck.py
+      - name: canary from the private store opens with the repository secrets
+        env:
+          STORM_DATA_KEY: ${{ secrets.STORM_DATA_KEY }}
+          DATA_REMOTE: ${{ secrets.DATA_REMOTE }}
+          DATA_SSH_KEY: ${{ secrets.DATA_SSH_KEY }}
+        run: |
+          sudo mkdir -p /share && sudo chown "$USER" /share
+          python3 crypto/ci.py canary
+          sha256sum /share/_canary/canary.txt | cut -c1-64
