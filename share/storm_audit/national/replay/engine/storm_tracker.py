@@ -35,6 +35,13 @@ QUIET_MIN = 9         # minimum gap between announcements (asked for 10; 9 so th
 HOLD_MIN = 10         # keep backup this long after the last severe reading
 ALLCLEAR_MIN = 20     # "Storm has passed" only after this long with nothing heading in (was 30; 2026-12-14 draft C1 replayed on 120 place-days: median 92 -> 77 min after the last strike within 8 km, no all-clear followed by a close strike)
 SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after this long; imminent / overhead / hail sirens always sound (2026-12-14 draft N1 replayed on 120 place-days: sirens 222 -> 137, false sirens 54 -> 42, no storm lost its siren)
+# a siren needs a second source beside the satellite (2026-12-14 draft G1 replayed on 120 place-days: false sirens 42 -> 28,
+# no storm lost its siren, 5 storms got the siren later).  An ordinary siren needs a radar cell within SIREN_RADAR_KM (or
+# radar saying it reaches the place within 60 min) or a ground strike within SIREN_GROUND_KM in the last 30 min;
+# "STORM IMMINENT" needs a ground strike within SIREN_IMM_KM in the last 30 min.  Hail sirens and "Storm overhead" are
+# left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
+# alert that passes.
+SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
                       # must not be switched on-off-on (grid relay faults).  Was 30; user found that too long.
@@ -2695,6 +2702,7 @@ def main():
     L["px8"] = bool(_px8); L["r10"] = _r10
     if (SAT and (SAT.get("n8") or 0) >= 2) or _li8 >= OLI or (_px8 and ((SAT and (SAT.get("n20") or 0) >= 2) or _r10 > 0)):
         st["lit8_ts"] = time.time()
+    ws_sir = ws                                   # the ground strikes, for the siren test at the end (ws is reused further down)
     lit8 = time.time() - st.get("lit8_ts", 0) <= 15 * 60
     L["lit8"] = bool(lit8)
     # second audit 2026-12-04: lightning within 5 km gave "Overhead" without the backing test above (a weak satellite
@@ -3207,8 +3215,22 @@ def main():
     elif _n_a or _n_c:
         _nk = "alert" if _n_a else "cd"; _nt = st.get(_nk + "_title")
         if st.get(_nk + "_siren"):
-            if (_nt in ("STORM IMMINENT", "Storm overhead", "Hail warning") or (hail == "likely" and prev_hail != "likely")
-                    or time.time() - st.get("siren_ts", 0) > SIREN_REARM_MIN * 60):
+            _n_ok = bool(_nt in ("STORM IMMINENT", "Storm overhead", "Hail warning") or (hail == "likely" and prev_hail != "likely")
+                         or time.time() - st.get("siren_ts", 0) > SIREN_REARM_MIN * 60)
+            if _n_ok:                                     # the second source (see SIREN_RADAR_KM at the top)
+                _g_now = time.time()
+                _g_feed = bool(ws_sir and not L.get("stale") and ws_sir[2] <= _g_now - 30 * 60)
+                _g_kx = 111.32 * math.cos(math.radians(lat))
+                _g_d = min([math.hypot((q_[1] - lat) * 110.57, (q_[2] - lon) * _g_kx) for q_ in ws_sir[0]
+                            if _g_now - 30 * 60 <= q_[0] <= _g_now and abs(q_[1] - lat) < 0.6] or [999]) if _g_feed else 999
+                _g_rad = bool(saws and not saws.get("stale"))
+                _g_rk = saws.get("nearest_km") if (_g_rad and saws.get("nearest_km") is not None) else 999
+                _g_rh = bool(_g_rad and (saws.get("over_now") or saws.get("hit30") or saws.get("hit60")))
+                if _nt == "STORM IMMINENT":
+                    _n_ok = not _g_feed or _g_d <= SIREN_IMM_KM
+                elif not (_nt in ("Storm overhead", "Hail warning") or hail != "low" or not (_g_feed or _g_rad)):
+                    _n_ok = _g_rk <= SIREN_RADAR_KM or _g_rh or _g_d <= SIREN_GROUND_KM
+            if _n_ok:
                 st["siren_ts"] = time.time()
             else:
                 st[_nk + "_siren"] = False; st[_nk + "_hail_siren"] = False

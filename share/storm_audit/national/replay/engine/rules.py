@@ -28,7 +28,7 @@ Variants on record:   Xeta32   draft of 2026-12-10 (review_2026-12-10/change): s
 import math, copy, collections
 
 BASE = 'Bv1,Xnoedge,gB,gC,gE,gG,sync'
-ENGINE_MD5 = 'db29df39e71519fa78d7f96b5822bbc8'
+ENGINE_MD5 = '7f1a3334707e2103dad7200bc8e04d4d'
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 BAND = lambda km: 0 if km <= 5 else 1 if km <= 15 else 2 if km <= 30 else 3 if km <= 50 else 4 if km <= 100 else 5
 
@@ -236,7 +236,16 @@ def replay(rows, FL, lat, lon, strikes=()):
                 # fewer sirens (2026-12-14, draft N1, with the engine): one ordinary siren per storm period, again after 60 min
                 if nm_ == 'Storm has passed': S['siren_ts'] = 0
                 elif sir:
-                    if nm_.split(' [')[0] in ('STORM IMMINENT', 'Storm overhead', 'Hail warning') or new_hail or t - (S.get('siren_ts') or 0) > 60 * 60: S['siren_ts'] = t
+                    t0_ = nm_.split(' [')[0]
+                    ok_s = t0_ in ('STORM IMMINENT', 'Storm overhead', 'Hail warning') or new_hail or t - (S.get('siren_ts') or 0) > 60 * 60
+                    if ok_s:      # second source (2026-12-14, draft G1, with the engine): radar within 25 km / reaches in 60 min, or a ground strike within 25 km (imminent: 15 km) in 30 min
+                        gd_ = min([math.hypot((la_ - lat) * 110.57, (lo_ - lon) * kx_) for ts_, la_, lo_ in strikes if t - 1800 <= ts_ <= t and abs(la_ - lat) < 0.6] or [999])
+                        rad_ = bool(saws and not saws.get('stale'))
+                        rk_ = saws.get('nearest_km') if (rad_ and saws.get('nearest_km') is not None) else 999
+                        rh_ = bool(rad_ and (saws.get('over_now') or saws.get('hit30') or saws.get('hit60')))
+                        if t0_ == 'STORM IMMINENT': ok_s = gd_ <= 15
+                        elif not (t0_ in ('Storm overhead', 'Hail warning') or hail != 'low'): ok_s = rk_ <= 25 or rh_ or gd_ <= 25
+                    if ok_s: S['siren_ts'] = t
                     else: sir = False
                 alerts.append(dict(t=t, title=nm_.split(' [')[0], why=nm_, siren=bool(sir), level=level, hail=hail, eta=eta_now,
                                    prim=('%s %s km %s %s eta %s%s' % (prim.get('id'), prim.get('km'), prim.get('compass'), prim.get('kind'), prim.get('eta_min'), ' edge' if prim.get('fromEdge') else '')) if prim else (over_src or 'radar/satellite')))
