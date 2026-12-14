@@ -2905,6 +2905,7 @@ def main():
     L["lit8"] = bool(lit8)
     # ===== DRAFT R: ground-quiet (see the switch notes at the top) =====
     _rq = False
+    _n_ws = ws                                    # DRAFT N: the ground strikes (the name ws is used again further down)
     if DRAFT & R_SW:
         _rnow = time.time(); _rkx = 111.32 * math.cos(math.radians(lat))
         _rg = dict(st.get("r_gs") or {})
@@ -3586,10 +3587,10 @@ def main():
             if st.get(_nk + "_siren"):
                 _n_urg = _nt in ("STORM IMMINENT", "Storm overhead", "Hail warning") or (hail == "likely" and prev_hail != "likely")
                 _n_gok = True                             # ground feed not usable = no ground test
-                if ws and not L.get("stale") and ws[2] <= _n_now - N_GMIN * 60:
+                if _n_ws and not L.get("stale") and _n_ws[2] <= _n_now - N_GMIN * 60:
                     _nkx = 111.32 * math.cos(math.radians(lat))
                     _n_gok = hail != "low" or any(_n_now - N_GMIN * 60 <= q_[0] <= _n_now and abs(q_[1] - lat) < 0.6 and
-                                                  math.hypot((q_[1] - lat) * 110.57, (q_[2] - lon) * _nkx) <= N_GKM for q_ in ws[0])
+                                                  math.hypot((q_[1] - lat) * 110.57, (q_[2] - lon) * _nkx) <= N_GKM for q_ in _n_ws[0])
                 for _nm in ("N1", "N2", "N3", "N4"):
                     _nl = _nts.get(_nm, 0)
                     _nok = _n_urg or {"N1": _n_now - _nl > N_REARM * 60, "N2": not _nl, "N3": _n_now - _nl > N_REARM * 60 and _n_gok,
