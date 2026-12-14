@@ -175,7 +175,19 @@ def score_place(tr, alerts, lv=(), count=None):
         al.append([N.hm(a['t']), a['title'], int(bool(a['siren'])), vs, v2])
     ev = []
     hi = [t for t, l in lv if (l or 0) >= 2]
+    prev_end = None
     for a0, a1 in tr.arr:
+        # 2026-12-14 (owner: "fix the scorecard"): arrivals are cut wherever the ground strikes within 8 km pause for 40 min.  When
+        # the engine held the place at level 2 or higher on EVERY run between the previous arrival and this one, no all-clear
+        # was given and the person was still under the same warning: this is the same storm going on, not a new arrival.  It
+        # is kept in the list (cont = True) but not counted as an arrival, as unwarned or in the leads.
+        gap = [l for t, l in lv if prev_end is not None and prev_end < t < a0]
+        cont = bool(prev_end is not None and len(gap) >= max(3, (a0 - prev_end) / 180 * 0.6) and all((l or 0) >= 2 for l in gap))
+        prev_end = a1
+        if cont:
+            ev.append(dict(arrive=N.hm(a0), until=N.hm(a1), how='continues', limited=False, first_alert_lead=None, first_siren_lead=None, early60=False, confirmed30=False,
+                           cleared=any(a['title'] == 'Storm has passed' and a['t'] > a1 for a in alerts), clear_due=False, cont=True))
+            c['arr_cont'] += 1; continue
         h = [t for t in hi if t <= a0 + 1200]
         ep = a0
         if h and a0 - h[-1] <= 1800:

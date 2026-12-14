@@ -12,7 +12,7 @@ COLS = 'alerts false | sirens f.sir | storms no-alert med-lead >=30 | no-siren s
 def compact(r):
     x = r['v']['base']; c = x['counts']
     return dict(night=r['night'], alerts=c.get('alerts', 0) - c.get('passed', 0), false=c.get('false', 0), sirens=c.get('sirens', 0), fs=c.get('false_sirens', 0),
-                arr=[[e['arrive'], e.get('first_alert_lead'), e.get('first_siren_lead')] for e in x['arrivals']], clear=c.get('clear_min', []),
+                arr=[[e['arrive'], e.get('first_alert_lead'), e.get('first_siren_lead')] for e in x['arrivals'] if not e.get('cont')], cont=sum(1 for e in x['arrivals'] if e.get('cont')), clear=c.get('clear_min', []),
                 l2=sum(1 for q in x['ser'] if q[1] >= 2) * 3, rec=sum(1 for q in x['ser'] if q[2]) * 3, ea=[[q[0], q[1], q[2]] for q in x['ea']], crashes=r.get('crashes', 0))
 
 
