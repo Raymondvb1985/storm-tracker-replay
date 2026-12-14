@@ -844,6 +844,11 @@ def housekeeping(night, S):
 
 # ------------------------------------------------------------------ main
 def main():
+    try:                                              # 2026-12-14: keep the GitHub hand-over loop alive across restarts (does nothing until the
+        _sa = '/share/gh_replay_pi/start_auto.py'      # GitHub login has been placed in /share/gh_replay_pi/ghcfg - see start_auto.py)
+        if ROOT == HERE and os.path.exists(_sa) and os.path.exists('/share/gh_replay_pi/ghcfg/hosts.yml'):
+            subprocess.run([sys.executable, _sa], timeout=20)
+    except Exception: pass
     if '--help' in sys.argv or '-h' in sys.argv: print(__doc__); return
     now = time.time()
     night = opt('night') or night_of(now)
