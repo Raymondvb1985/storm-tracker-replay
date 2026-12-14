@@ -1695,7 +1695,7 @@ def main():
             for lv in ("700", "600", "500"):
                 sp, dr = Hh["wind_speed_%shPa" % lv][k0], Hh["wind_direction_%shPa" % lv][k0]
                 se += -sp * math.sin(math.radians(dr)); sn += -sp * math.cos(math.radians(dr))
-            steer = (0.8 * se / 3.0, 0.8 * sn / 3.0)          # cells run a little slower than the mean wind
+            steer = (1.4 * se / 3.0, 1.4 * sn / 3.0)          # cells run a little slower than the mean wind
             L["steer_kmh"] = round(math.hypot(*steer)); L["steer_heading"] = round((math.degrees(math.atan2(steer[0], steer[1])) + 360) % 360)
         except Exception:
             pass
@@ -1860,10 +1860,6 @@ def main():
             best_cpa, best_t, hit_t = None, None, None
             near_t = None        # when the cell FIRST comes within 15 km (0 = it already is).  2026-11-25: a huge cell 8 km
                                  # away said "passing close in 126 min" because only its far tail's closest pass was timed
-            # DRAFT K (2026-12-14, Home 19:07-19:15: a real storm "passing ~15 km / ~14 km away" was dropped for two runs when the
-            # estimate wobbled past the 15 km line, then came back as "expected to HIT"): once a storm has been announced, or
-            # the place was at level 2 or higher on the last run, the near-miss line is 25 km instead of 15.
-            _k_cpa = 25 if (st.get("level", 0) >= 2 or st.get("ann_level", 0) >= 2) else 15
             for q in comp:
                 dd, bb = polar(*q)
                 qe, qn = dd * math.sin(math.radians(bb)), dd * math.cos(math.radians(bb))
@@ -1877,7 +1873,7 @@ def main():
                     if tc > 0:
                         cp = math.hypot(qe + cve * tc, qn + cvn * tc)
                         if best_cpa is None or cp < best_cpa: best_cpa, best_t = cp, tc
-                        if cp <= _k_cpa and (near_t is None or tc < near_t): near_t = tc
+                        if cp <= 15 and (near_t is None or tc < near_t): near_t = tc
                         if cp <= 5:
                             ta = max(0.0, tc - math.sqrt(25 - cp * cp) / cspd)
                             hit_t = ta if hit_t is None else min(hit_t, ta)
@@ -1901,7 +1897,7 @@ def main():
                 _pass("moving away")
                 continue          # already past its closest point (allowing for the age of the picture): a cell
                                   # that has passed is no longer of concern, however close it still is (user 2026-11-17)
-            elif best_cpa <= _k_cpa and (near_t if near_t is not None else best_t) <= 3:
+            elif best_cpa <= 15 and (near_t if near_t is not None else best_t) <= 3:
                 eta_c = max(0, round(((near_t if near_t is not None else best_t) - age_h) * 60))
                 kind, verdict = "near", ("near miss, passing ~%d km away %s" % (round(best_cpa), "now" if eta_c <= 2 else "in ~%d min" % eta_c))
             else:

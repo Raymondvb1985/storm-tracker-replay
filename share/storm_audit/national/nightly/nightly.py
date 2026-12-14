@@ -66,6 +66,7 @@ OPTIONS (for tests and hand runs)
   --no-sync            do not touch ../replay/engine (use it as it is)  --stale S   heartbeat age that makes a lock stale
   --live DIR           folder holding the live storm_tracker.py (test)  --verbose   also print the log lines
 stdlib only.  No network (sockets are switched off).  No Home Assistant calls, no notifications."""
+import subprocess
 import sys, os, json, gzip, time, math, bisect, hashlib, shutil, collections, traceback, calendar, random, re
 
 os.environ['TZ'] = 'SAST-2'; time.tzset()                      # SA time without needing a time-zone database
@@ -346,10 +347,24 @@ def at(ser, t):
     return v
 
 
+def trk_row(full, t, level):
+    """tracking database (2026-12-14): every storm the engine placed on this run - followed or dismissed - with the movement it used.
+    Scored later against where the storms really went (tracking/tscore.py).  Never allowed to disturb the audit itself."""
+    try:
+        L = full.get('lightning') or {}; cs = []
+        for c in (L.get('tracked') or []) + (L.get('passing') or []):
+            if not isinstance(c, dict) or not c.get('pos'): continue
+            cs.append({k: c[k] for k in ('id', 'pos', 'kind', 'eta_min', 'cpa_km', 'km', 'area_km2', 'max', 'fromEdge', 'stalled') if c.get(k) is not None})
+        if not cs: return None
+        return [int(t), level or 0, L.get('vel_kmh'), L.get('motion_src'), cs, L.get('age_min')]
+    except Exception:
+        return None
+
+
 def do_place(p, day, sb, near, w, N, R, S, region, stop):
     name, pset, la, lo = p; tp = time.time(); step = 180
     sb.reset(''.join(ch for ch in name if ch.isalnum()), la, lo)
-    rows = []; elog = []; nrun = 0; hold = 0; errs = {}; lv = []; hl = []; gs = []
+    rows = []; elog = []; nrun = 0; hold = 0; errs = {}; lv = []; hl = []; gs = []; trk = []
     t = w['RS'] // step * step + 16
     while t <= w['W1']:
         a = bisect.bisect_right(near, t - 6000); b = bisect.bisect_right(near, t + 900)
@@ -367,6 +382,8 @@ def do_place(p, day, sb, near, w, N, R, S, region, stop):
         r = N.compact(full, st, t); rows.append(r); elog += sb.new_log(st, t)
         l = r['level'] or 0
         if not lv or lv[-1][1] != l: lv.append([int(t), l])
+        tk = trk_row(full, t, l)
+        if tk: trk.append(tk)
         h = r.get('hail') or ''
         if (hl[-1][1] if hl else '') != h: hl.append([int(t), h])
         gv = round(r['gust']) if isinstance(r.get('gust'), (int, float)) else None
@@ -400,7 +417,7 @@ def do_place(p, day, sb, near, w, N, R, S, region, stop):
         m = e.get('msg') or ''; g = re.search(r'gusts (now )?up to (\d+)', m)
         ea.append([int(e['t']), e['title'], int(bool(e['siren'])), int(g.group(2)) if g else None, int(bool(g and g.group(1))), int('heavy rain' in m)])
     hi = [[a, b, tr.gs_n(a - 900, b + 3600, 10), int(any(x[2] and a <= x[0] <= b for x in ea))] for a, b in spells(lv, lambda l: l >= 3, w['W1'])]
-    return dict(gs=gs, ea=ea, hi=hi, name=name, set=pset, lat=la, lon=lo, region=region(la, lo), runs=nrun, rows=len(rows), secs=round(time.time() - tp, 1),
+    return dict(trk=trk, gs=gs, ea=ea, hi=hi, name=name, set=pset, lat=la, lon=lo, region=region(la, lo), runs=nrun, rows=len(rows), secs=round(time.time() - tp, 1),
                 crashes=sb.crash, errors=errs, peak=max([x[1] for x in lv] or [0]), agree=agree, same_alerts=same, rules=rules, lv=lv, hail=hl)
 
 
@@ -793,6 +810,11 @@ def finish(ND, state, status, S, www=True):
     if final:
         history(state['night'], status, state, tot, npl, cov, M, S)
         put(os.path.join(ND, 'done.json'), dict(t=time.time(), status=status))
+        try:                                          # tracking database: truth tracks + this night's claims + scorecard, on its own, after the audit
+            tn = os.path.join(os.path.dirname(HERE), 'tracking', 'tnight.py')
+            if ROOT == HERE and os.path.exists(tn):
+                subprocess.Popen([sys.executable, tn, state['night']], stdout=open(os.path.join(ND, 'tracking.log'), 'a'), stderr=subprocess.STDOUT, start_new_session=True)
+        except Exception as e: log('tracking database not started:', e)
         shutil.rmtree(os.path.join(ND, 'engine'), ignore_errors=True); shutil.rmtree(os.path.join(ND, 'engine.new'), ignore_errors=True)
     dst = opt('www', os.path.join(CFG, 'www', 'storm', 'national_audit.txt') if (ROOT == HERE and LIVE_COPY) else None)
     if www and dst and os.path.isdir(os.path.dirname(dst)):
