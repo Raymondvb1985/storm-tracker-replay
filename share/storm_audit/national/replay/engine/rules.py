@@ -28,7 +28,7 @@ Variants on record:   Xeta32   draft of 2026-12-10 (review_2026-12-10/change): s
 import math, copy, collections
 
 BASE = 'Bv1,Xnoedge,gB,gC,gE,gG,sync'
-ENGINE_MD5 = 'cf6a1fc1e09086b135219de7cac53e44'
+ENGINE_MD5 = 'db29df39e71519fa78d7f96b5822bbc8'
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 BAND = lambda km: 0 if km <= 5 else 1 if km <= 15 else 2 if km <= 30 else 3 if km <= 50 else 4 if km <= 100 else 5
 
@@ -233,6 +233,11 @@ def replay(rows, FL, lat, lon, strikes=()):
                 logged.append((t, nm_, 'quiet')); retry = retry or nm_ == 'Storm heading for your home'
             else:
                 S['last_notify'] = t
+                # fewer sirens (2026-12-14, draft N1, with the engine): one ordinary siren per storm period, again after 60 min
+                if nm_ == 'Storm has passed': S['siren_ts'] = 0
+                elif sir:
+                    if nm_.split(' [')[0] in ('STORM IMMINENT', 'Storm overhead', 'Hail warning') or new_hail or t - (S.get('siren_ts') or 0) > 60 * 60: S['siren_ts'] = t
+                    else: sir = False
                 alerts.append(dict(t=t, title=nm_.split(' [')[0], why=nm_, siren=bool(sir), level=level, hail=hail, eta=eta_now,
                                    prim=('%s %s km %s %s eta %s%s' % (prim.get('id'), prim.get('km'), prim.get('compass'), prim.get('kind'), prim.get('eta_min'), ' edge' if prim.get('fromEdge') else '')) if prim else (over_src or 'radar/satellite')))
         # band memory

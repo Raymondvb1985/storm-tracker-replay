@@ -34,6 +34,7 @@ LATE_HOUR = 15        # from this hour a severe storm always gets backup (no sun
 QUIET_MIN = 9         # minimum gap between announcements (asked for 10; 9 so the 15 -> 5 min steps both land)
 HOLD_MIN = 10         # keep backup this long after the last severe reading
 ALLCLEAR_MIN = 20     # "Storm has passed" only after this long with nothing heading in (was 30; 2026-12-14 draft C1 replayed on 120 place-days: median 92 -> 77 min after the last strike within 8 km, no all-clear followed by a close strike)
+SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after this long; imminent / overhead / hail sirens always sound (2026-12-14 draft N1 replayed on 120 place-days: sirens 222 -> 137, false sirens 54 -> 42, no storm lost its siren)
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
                       # must not be switched on-off-on (grid relay faults).  Was 30; user found that too long.
@@ -3195,6 +3196,25 @@ def main():
             _undo(_AK if f_a else _CK, "quiet period")
         else:
             st["last_notify_ts"] = time.time()
+    # ---------- fewer sirens (2026-12-14, draft N1) ----------
+    # A storm got about five sirens (most of them "Storm intensifying").  The first siren of a storm period stays as it
+    # is; a further one sounds only for "STORM IMMINENT", "Storm overhead", a hail warning or hail newly likely, or once
+    # SIREN_REARM_MIN has gone by.  The alert itself is still announced, only without the siren.  "Storm has passed"
+    # ends the storm period.
+    _n_a = st.get("alert_seq", 0) != (_pre["alert_seq"] or 0); _n_c = st.get("cd_seq", 0) != (_pre["cd_seq"] or 0)
+    if _n_a and st.get("alert_title") == "Storm has passed":
+        st.pop("siren_ts", None)
+    elif _n_a or _n_c:
+        _nk = "alert" if _n_a else "cd"; _nt = st.get(_nk + "_title")
+        if st.get(_nk + "_siren"):
+            if (_nt in ("STORM IMMINENT", "Storm overhead", "Hail warning") or (hail == "likely" and prev_hail != "likely")
+                    or time.time() - st.get("siren_ts", 0) > SIREN_REARM_MIN * 60):
+                st["siren_ts"] = time.time()
+            else:
+                st[_nk + "_siren"] = False; st[_nk + "_hail_siren"] = False
+                for e_ in reversed(st.get("log", [])[-2:]):
+                    if e_["title"].startswith(_nt) and " (siren)" in e_["title"]:
+                        e_["title"] = e_["title"].replace(" (siren)", ""); break
     st["stale"] = bool(L.get("stale"))
     # distance band: only moves closer during a storm (no repeat "Storm closer" when the tracked storm changes); it lets
     # go after 30 min further out, or when the storm is over
