@@ -939,7 +939,9 @@ def main():
         if todo and not forced and '--sets' not in sys.argv and not os.path.exists(os.path.join(ND, 'github_done')):
             try: g_age = time.time() - os.path.getmtime(os.path.join(ROOT, 'github_on'))
             except OSError: g_age = 1e9
-            if g_age < 300 and time.time() < max(w['W1'], state['launches'][0]) + 3 * 3600:
+            # (2026-12-15: a RERUN of a night by day is past the three hours - the file github_force keeps it on GitHub; the dispatcher still hands the
+            #  night back with github_done when no run appears or the run takes too long)
+            if g_age < 300 and (time.time() < max(w['W1'], state['launches'][0]) + 3 * 3600 or os.path.exists(os.path.join(ND, 'github_force'))):
                 log('GitHub is replaying this night (dispatcher alive %.0f s ago): leaving, %d places open' % (g_age, len(todo))); return
         cut = None
         if todo:
