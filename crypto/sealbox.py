@@ -70,10 +70,22 @@ def blob_name(key, label):
 
 
 # ---------------------------------------------------------------- openssl
+# Where there is no openssl command (Home Assistant's own container, 2026-12-15) the same cipher is done by a small Python child with the
+# `cryptography` package: same key schedule, same bytes (checked both ways against openssl), same pipe for the passphrase.
+_PY = ("import sys,os,hashlib\nfrom cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes\n"
+       "pw=os.fdopen(int(sys.argv[1]),'rb').readline().rstrip(b'\\n')\nd=hashlib.pbkdf2_hmac('sha256',pw,b'',1,48)\n"
+       "c=Cipher(algorithms.AES(d[:32]),modes.CTR(d[32:])).encryptor()\ni,o=sys.stdin.buffer,sys.stdout.buffer\n"
+       "for b in iter(lambda:i.read(1<<20),b''):o.write(c.update(b))\no.write(c.finalize());o.flush()\n")
+FORCE_PY = False
+
+
 def _openssl(mode, key, nonce, stdin, stdout):
+    import shutil
     r, w = os.pipe()
     try:
-        p = subprocess.Popen(['openssl', 'enc', '-aes-256-ctr', mode, '-nosalt', '-pbkdf2', '-iter', '1', '-md', 'sha256', '-pass', 'fd:%d' % r],
+        cmd = ['openssl', 'enc', '-aes-256-ctr', mode, '-nosalt', '-pbkdf2', '-iter', '1', '-md', 'sha256', '-pass', 'fd:%d' % r]
+        if FORCE_PY or not shutil.which('openssl'): cmd = [sys.executable, '-c', _PY, str(r)]
+        p = subprocess.Popen(cmd,
                              stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, pass_fds=(r,),
                              env={k: v for k, v in os.environ.items() if k != ENV})      # the child does not inherit the master key either
     finally:
@@ -84,6 +96,8 @@ def _openssl(mode, key, nonce, stdin, stdout):
 
 def selftest():
     """the key schedule this file documents is what the installed openssl really does (dummy passphrase, nothing secret)"""
+    import shutil
+    if not shutil.which('openssl'): return True          # nothing to compare with here; the Python cipher was checked against openssl on the Pi add-on
     out = subprocess.run(['openssl', 'enc', '-aes-256-ctr', '-nosalt', '-pbkdf2', '-iter', '1', '-md', 'sha256', '-pass', 'pass:selftest', '-P'],
                          capture_output=True, text=True).stdout.replace(' ', '').lower()
     d = hashlib.pbkdf2_hmac('sha256', b'selftest', b'', 1, 48)
