@@ -239,7 +239,7 @@ def replay(rows, FL, lat, lon, strikes=()):
                     t0_ = nm_.split(' [')[0]
                     ok_s = t0_ in ('STORM IMMINENT', 'Storm overhead', 'Hail warning') or new_hail or t - (S.get('siren_ts') or 0) > 60 * 60
                     if ok_s:      # second source (2026-12-14, draft G1, with the engine): radar within 25 km / reaches in 60 min, or a ground strike within 25 km (imminent: 15 km) in 30 min
-                        gd_ = min([math.hypot((la_ - lat) * 110.57, (lo_ - lon) * kx_) for ts_, la_, lo_ in strikes if t - 1800 <= ts_ <= t and abs(la_ - lat) < 0.6] or [999])
+                        gd_ = min([math.hypot((la_ - lat) * 110.57, (lo_ - lon) * kx_) for ts_, la_, lo_ in strikes if t - 1800 <= ts_ <= t - 30 and abs(la_ - lat) < 0.6] or [999])      # (2026-12-15: the engine gets a strike 30 s after it fell - natlib strike_lat; without this 3 sirens differed in the audit of 14 Dec)
                         rad_ = bool(saws and not saws.get('stale'))
                         rk_ = saws.get('nearest_km') if (rad_ and saws.get('nearest_km') is not None) else 999
                         rh_ = bool(rad_ and (saws.get('over_now') or saws.get('hit30') or saws.get('hit60')))
