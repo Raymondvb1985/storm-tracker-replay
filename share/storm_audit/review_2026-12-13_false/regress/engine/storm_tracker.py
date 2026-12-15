@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,R2,H"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,H5"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -2802,14 +2802,16 @@ def main():
     # 59 / 34 min"; nothing strong came within 22 km; and a single storm cannot be placed more than an hour ahead):
     #  - a near miss more than 60 min away is shown on the map but is not a storm of concern
     #  - a near miss only counts towards SEVERE when it passes within 8 km inside 30 min
-    if "H" in _DR:
+    if _DR & {"H", "H5", "Hn", "H5n"}:
+        _hold_s = 5 * 60 if _DR & {"H5", "H5n"} else 7 * 60      # the replay and the live engine run every 3 min: 5 min = one lost picture, 7 min = two
+        _hold_km = 40 if _DR & {"Hn", "H5n"} else 60
         _hn = time.time()
         if tracked:
             try: st["hold_trk"] = {"ts": _hn, "cells": json.loads(json.dumps([{k_: v_ for k_, v_ in c_.items() if not k_.startswith("_")} for c_ in tracked]))}
             except Exception: st.pop("hold_trk", None)
         else:
             _h = st.get("hold_trk")
-            if _h and 0 <= _hn - _h["ts"] <= 7 * 60 and st.get("level", 0) >= 2 and nk is not None and nk <= 60:
+            if _h and 0 <= _hn - _h["ts"] <= _hold_s and st.get("level", 0) >= 2 and nk is not None and nk <= _hold_km:
                 _el = int(round((_hn - _h["ts"]) / 60.0))
                 tracked = [dict(c_, eta_min=(None if c_.get("eta_min") is None else max(0, c_["eta_min"] - _el)), held=True) for c_ in _h["cells"]]
                 L["tracked"] = tracked; L["held"] = True
