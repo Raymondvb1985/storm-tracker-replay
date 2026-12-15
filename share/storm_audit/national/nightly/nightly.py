@@ -407,7 +407,8 @@ def do_place(p, day, sb, near, w, N, R, S, region, stop):
             alerts = cp['alerts']; lvs = [(x['t'], x['level']) for x in cp['runs']]
             if var == '':
                 agree = [sum(1 for x in cp['runs'] if x['level'] == x['eng']), len(cp['runs'])]
-                c0 = w['RS'] + 1800                              # the first half hour of a replay is a cold start: not compared, not counted
+                c0 = w['RS'] + 3600                              # the first hour of a replay is a cold start: not compared (alerts are only COUNTED from A0, 2.5 h in).
+                # 2026-12-15: was 30 min; at 3 of 832 places the copy and the engine came out of the cold start on different feet (an alert at 30.3 min)
                 same = [(a['t'], a['title'], a['siren']) for a in e_all if a['t'] >= c0] == [(a['t'], a['title'], a['siren']) for a in alerts if a['t'] >= c0]
         c, ev, al = S.score_place(tr, alerts, lvs, count=(max(w['A0'], w['RS'] + 1800), w['A1']))
         rules[label] = dict(counts=dict(c), arrivals=ev, alerts=al)

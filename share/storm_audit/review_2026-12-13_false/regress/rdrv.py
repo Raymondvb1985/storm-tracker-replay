@@ -69,7 +69,7 @@ def trk_of(L):
     """tracking database (2026-12-14): every storm the engine placed on this run - the ones it follows AND the ones it dismissed as
     passing - with its position, verdict and the movement used, so the claims can be scored against where the storms really went"""
     kc = ('id', 'pos', 'near_pos', 'kind', 'eta_min', 'cpa_km', 'km', 'area_km2', 'max', 'why', 'fromEdge', 'fromCore', 'stalled', 'eta_how',
-          'line_how', 'edge_rate_kmh', 'core_km', 'core_eta_min', 'core_cpa_km')
+          'line_how', 'edge_rate_kmh', 'core_km', 'core_eta_min', 'core_cpa_km', 'vel', 'vsrc', 'held')
     try:
         cs = [{k: c[k] for k in kc if c.get(k) is not None} for c in (L.get('tracked') or []) + (L.get('passing') or []) if isinstance(c, dict)]
         return dict(vel=L.get('vel_kmh'), src=L.get('motion_src'), conf=L.get('motion_conf'), steer=[L.get('steer_kmh'), L.get('steer_heading')],

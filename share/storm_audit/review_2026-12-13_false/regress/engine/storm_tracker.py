@@ -42,6 +42,8 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
+DRAFT = "R1"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+_DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
                       # must not be switched on-off-on (grid relay faults).  Was 30; user found that too long.
@@ -1638,6 +1640,12 @@ def main():
         if source == "windy" or not ded or res[t] != res[ded[-1]]:
             ded.append(t)
     times = ded[:FRAMES]
+    _saws_pre, _saws_pre_errs = None, []
+    if "R1" in _DR:
+        try:
+            _saws_pre = saws_cells(lat, lon, _saws_pre_errs)
+        except Exception as e:
+            _saws_pre = None; _saws_pre_errs.append("saws %s" % e)
     L = {}
     if times:
         f0 = res[times[0]]
@@ -1836,6 +1844,45 @@ def main():
                             seen.add(nb); stack.append(nb)
             if len(comp) >= 4: comps.append(comp)
         cve, cvn = L.get("vel_kmh", [0, 0])
+        _fve, _fvn = cve, cvn                                   # the field movement (one vector for every storm, as until now)
+        _rad_v = []                                             # R1: (lat, lon, ve, vn) of radar cells with a forecast
+        if "R1" in _DR and _saws_pre and not _saws_pre.get("stale"):
+            _ctr = lambda pl_: (sum(p_[0] for p_ in pl_) / len(pl_), sum(p_[1] for p_ in pl_) / len(pl_))
+            for rc_ in _saws_pre.get("cells") or []:
+                try:
+                    if not rc_.get("cur"): continue
+                    a_ = _ctr(rc_["cur"])
+                    b_, h_ = (_ctr(rc_["f60"]), 1.0) if rc_.get("f60") else (_ctr(rc_["f30"]), 0.5) if rc_.get("f30") else (None, None)
+                    if b_ is None: continue
+                    rve_ = (b_[1] - a_[1]) * 111.32 * math.cos(math.radians(a_[0])) / h_; rvn_ = (b_[0] - a_[0]) * 110.57 / h_
+                    if math.hypot(rve_, rvn_) <= 100: _rad_v.append((a_[0], a_[1], rve_, rvn_))
+                except Exception:
+                    pass
+        _old_c, _old_dt = [], None                              # B: storm centres (pixels) in the lightning picture of 15-30 min ago
+        if "B" in _DR:
+            try:
+                _cand = [t_ for t_ in res if res[t_] and 15 * 60 <= (times[0] - t_).total_seconds() <= 30 * 60]
+                if _cand:
+                    _ot = min(_cand, key=lambda t_: abs((times[0] - t_).total_seconds() - 20 * 60))
+                    _old_dt = (times[0] - _ot).total_seconds() / 3600.0
+                    _oa = {q: v for q, v in res[_ot].items() if v >= 0.35 and polar(*q)[0] <= 135}
+                    _sn = set()
+                    for q0 in _oa:
+                        if q0 in _sn: continue
+                        _stk, _cm = [q0], []
+                        _sn.add(q0)
+                        while _stk:
+                            q = _stk.pop(); _cm.append(q)
+                            for ddx in (-1, 0, 1):
+                                for ddy in (-1, 0, 1):
+                                    nb = (q[0] + ddx, q[1] + ddy)
+                                    if nb in _oa and nb not in _sn:
+                                        _sn.add(nb); _stk.append(nb)
+                        if len(_cm) >= 4:
+                            _w = sum(_oa[q] for q in _cm)
+                            _old_c.append((sum(q[0] * _oa[q] for q in _cm) / _w, sum(q[1] * _oa[q] for q in _cm) / _w))
+            except Exception:
+                _old_c = []
         cs2 = cve * cve + cvn * cvn
         cspd = math.sqrt(cs2)
         age_h = (L.get("age_min") or 0) / 60.0
@@ -1848,7 +1895,7 @@ def main():
                             "core_km": round(cdist), "core_compass": COMPASS[int((cbrg + 11.25) // 22.5) % 16], "core_eta_min": None, "core_cpa_km": None, "line": None,
                             "pos": [round(lat + SPAN - (cyp + 0.5) * 2 * SPAN / PX, 3), round(lon - SPAN + (cxp + 0.5) * 2 * SPAN / PX, 3)],
                             "near_pos": [round(lat + SPAN - (nq[1] + 0.5) * 2 * SPAN / PX, 3), round(lon - SPAN + (nq[0] + 0.5) * 2 * SPAN / PX, 3)],
-                            "outline": cell_outline(comp, lat, lon), "why": why_, "_px": comp})
+                            "outline": cell_outline(comp, lat, lon), "why": why_, "_px": comp, "vel": [round(cve, 1), round(cvn, 1)], "vsrc": _vsrc})
         for comp in comps:
             w = sum(act[q] for q in comp)
             cxp = sum(q[0] * act[q] for q in comp) / w
@@ -1857,6 +1904,22 @@ def main():
             nq = min(comp, key=lambda q: polar(*q)[0])       # the part of the cell nearest the place
             edge, nbrg = polar(*nq)
             mx = max(act[q] for q in comp)
+            cve, cvn, _vsrc = _fve, _fvn, "field"
+            if _rad_v:
+                _cla, _clo = lat + SPAN - (cyp + 0.5) * 2 * SPAN / PX, lon - SPAN + (cxp + 0.5) * 2 * SPAN / PX
+                _kxc = 111.32 * math.cos(math.radians(_cla))
+                _rb = min(_rad_v, key=lambda r_: math.hypot((r_[0] - _cla) * 110.57, (r_[1] - _clo) * _kxc))
+                if math.hypot((_rb[0] - _cla) * 110.57, (_rb[1] - _clo) * _kxc) <= 20:
+                    cve, cvn, _vsrc = _rb[2], _rb[3], "radar forecast"
+            if _vsrc == "field" and _old_c and _old_dt:
+                _ob = min(_old_c, key=lambda o_: math.hypot((cxp - o_[0]) * kx, (cyp - o_[1]) * ky))
+                if math.hypot((cxp - _ob[0]) * kx, (cyp - _ob[1]) * ky) <= 25:
+                    _ove, _ovn = (cxp - _ob[0]) * kx / _old_dt, -(cyp - _ob[1]) * ky / _old_dt
+                    if math.hypot(_ove, _ovn) <= 90:
+                        if math.hypot(_fve, _fvn) >= 2: cve, cvn, _vsrc = (_fve + _ove) / 2, (_fvn + _ovn) / 2, "field + own"
+                        else: cve, cvn, _vsrc = _ove, _ovn, "own"
+            cs2 = cve * cve + cvn * cvn
+            cspd = math.sqrt(cs2)
             best_cpa, best_t, hit_t = None, None, None
             near_t = None        # when the cell FIRST comes within 15 km (0 = it already is).  2026-11-25: a huge cell 8 km
                                  # away said "passing close in 126 min" because only its far tail's closest pass was timed
@@ -1906,7 +1969,7 @@ def main():
             tracked.append({"km": round(edge), "compass": comp_dir, "strength": strength, "max": round(mx, 2),
                             "area_km2": round(len(comp) * kx * ky), "kind": kind, "eta_min": eta_c,
                             "cpa_km": None if best_cpa is None else round(best_cpa), "verdict": verdict,
-                            "hail": bool(mx >= 0.80),
+                            "hail": bool(mx >= 0.80), "vel": [round(cve, 1), round(cvn, 1)], "vsrc": _vsrc,
                             "pos": [round(lat + SPAN - (cyp + 0.5) * 2 * SPAN / PX, 3), round(lon - SPAN + (cxp + 0.5) * 2 * SPAN / PX, 3)],
                             # the core (lightning-weighted centre) is where the storm is usually worst: its distance now,
                             # and when and how close it will pass (None = it is already moving away)
@@ -1917,6 +1980,9 @@ def main():
                             "line": [[round(lat + (cdist * math.cos(math.radians(cbrg)) + cvn * h) / 110.57, 3),
                                       round(lon + (cdist * math.sin(math.radians(cbrg)) + cve * h) / (111.32 * math.cos(math.radians(lat))), 3)]
                                      for h in (0, 0.5, 1.0, 1.5)] if cspd >= 2 else None})
+        cve, cvn = _fve, _fvn                                   # everything after the storm loop keeps the field movement
+        cs2 = cve * cve + cvn * cvn
+        cspd = math.sqrt(cs2)
         order = {"now": 0, "hit": 1, "near": 2, "close": 3}
         tracked.sort(key=lambda c: (order[c["kind"]], c["eta_min"] if c["eta_min"] is not None else 999, c["km"]))
         tracked = tracked[:6]
@@ -2514,7 +2580,10 @@ def main():
     except Exception:
         pass
     try:
-        saws = saws_cells(lat, lon, errs)
+        if "R1" in _DR:
+            saws = _saws_pre; errs.extend(_saws_pre_errs)
+        else:
+            saws = saws_cells(lat, lon, errs)
     except Exception as e:
         saws = None; errs.append("saws %s" % e)
     try:
@@ -2733,6 +2802,17 @@ def main():
     # 59 / 34 min"; nothing strong came within 22 km; and a single storm cannot be placed more than an hour ahead):
     #  - a near miss more than 60 min away is shown on the map but is not a storm of concern
     #  - a near miss only counts towards SEVERE when it passes within 8 km inside 30 min
+    if "H" in _DR:
+        _hn = time.time()
+        if tracked:
+            try: st["hold_trk"] = {"ts": _hn, "cells": json.loads(json.dumps([{k_: v_ for k_, v_ in c_.items() if not k_.startswith("_")} for c_ in tracked]))}
+            except Exception: st.pop("hold_trk", None)
+        else:
+            _h = st.get("hold_trk")
+            if _h and 0 <= _hn - _h["ts"] <= 7 * 60 and st.get("level", 0) >= 2 and nk is not None and nk <= 60:
+                _el = int(round((_hn - _h["ts"]) / 60.0))
+                tracked = [dict(c_, eta_min=(None if c_.get("eta_min") is None else max(0, c_["eta_min"] - _el)), held=True) for c_ in _h["cells"]]
+                L["tracked"] = tracked; L["held"] = True
     _nm = lambda c_: c_.get("kind") == "near"
     _eta = lambda c_: c_["eta_min"] if c_.get("eta_min") is not None else 999
     _cpa = lambda c_: c_["cpa_km"] if c_.get("cpa_km") is not None else 99
@@ -2755,6 +2835,9 @@ def main():
     # expected the storm in 30 min while the sky overhead was still clear; Midrand 15:45: lightning leaving north while a
     # radar cell came over).  Now BOTH: no storm cloud over the place AND (the cell is over the place now or the
     # lightning is moving away).
+    _r2_60 = False
+    if "R2" in _DR and not saws_hit and saws and not saws.get("stale") and saws.get("hit60") and nk is not None and nk <= 45:
+        saws_hit = True; _r2_60 = True
     if saws_hit and (SAT and SAT.get("t15") is not None and SAT["t15"] > -45) and (saws.get("over_now") or (closing < 0 and nk > 10)):
         saws_hit = False
         L["radar_rain_only"] = True
@@ -2765,9 +2848,9 @@ def main():
     elif not concern and saws_hit:
         # alerts audit 2026-12-04 (R4): "STORM IMMINENT, over your home now" at 01:35 and 08:47 with lightning 22-28 km
         # away and 0.0-0.2 mm of rain.  A radar cell alone counts down to 30 min at most; "now" needs lightning within 10 km.
-        soft_eta = 0 if (saws.get("over_now") and nk is not None and nk <= 10) else 30
+        soft_eta = 0 if (saws.get("over_now") and nk is not None and nk <= 10) else 60 if _r2_60 else 30
         L["track"] = ("Weather Service radar: a storm cell is over you now" if saws.get("over_now") else
-                      "Weather Service radar: a storm cell is forecast over you within 30 min")
+                      "Weather Service radar: a storm cell is forecast over you within %d min" % (60 if _r2_60 else 30))
     soft = soft_eta is not None
     if soft:
         concern = True
