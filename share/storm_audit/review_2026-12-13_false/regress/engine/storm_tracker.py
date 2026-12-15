@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,S"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -2838,7 +2838,7 @@ def main():
     # radar cell came over).  Now BOTH: no storm cloud over the place AND (the cell is over the place now or the
     # lightning is moving away).
     _r2_60 = False
-    if "R2" in _DR and not saws_hit and saws and not saws.get("stale") and saws.get("hit60") and nk is not None and nk <= 45:
+    if _DR & {"R2", "R3"} and not saws_hit and saws and not saws.get("stale") and saws.get("hit60") and nk is not None and nk <= (45 if "R2" in _DR else 30):
         saws_hit = True; _r2_60 = True
     if saws_hit and (SAT and SAT.get("t15") is not None and SAT["t15"] > -45) and (saws.get("over_now") or (closing < 0 and nk > 10)):
         saws_hit = False
@@ -3136,6 +3136,8 @@ def main():
             msg = "Thunderstorms forecast in the next 3 hours. " + extra
         else:
             msg = "%s %s%s. %s" % (s_noun, where, move, extra)
+    elif level >= 2 and cb < prev_band and "Q" in _DR and (nk is None or nk > 20):
+        pass                                       # Q (draft): the band still moves, no "Storm closer" message while lightning is beyond 20 km
     elif level >= 2 and cb < prev_band:
         title = "Storm closer: %s" % where
         msg = "%s %s%s. %s" % (s_noun, where, move, extra)
@@ -3254,7 +3256,7 @@ def main():
         if snap_now["i"] > ws["i"] and snap_now["i"] >= 2: why.append("lightning is now %s" % ["none", "weak", "moderate", "intense", "extreme"][snap_now["i"]])
         if snap_now["h"] > ws["h"]: why.append("hail is now %s" % hail)
         if snap_now["g"] >= ws["g"] + 15: why.append("gusts now up to %d kilometres per hour" % snap_now["g"])
-        if why:
+        if why and not ("Q" in _DR and (nk is None or nk > 20) and not (severe_now or hail in ("likely", "possible"))):
             st["intens_ts"] = time.time()
             st["warn_snap"] = {k: max(snap_now[k], ws[k]) for k in snap_now}
             st["cd_seq"] = st.get("cd_seq", 0) + 1
