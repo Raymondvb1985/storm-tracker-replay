@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "H"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,H"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -2407,7 +2407,7 @@ def main():
                 px_ = [_pxen(q_) for q_ in (o_.get("_px") or [])]
                 if px_ and any(math.hypot(e_ - a_, n_ - b_) <= 15 for (a_, b_) in tp_ for (e_, n_) in px_):
                     continue                               # the same storm is already shown as a tracked one
-                pas_.append({"km": o_.get("km"), "compass": o_.get("compass"), "strength": o_.get("strength"), "max": o_.get("max"),
+                pas_.append({"vel": o_.get("vel"), "vsrc": o_.get("vsrc"), "km": o_.get("km"), "compass": o_.get("compass"), "strength": o_.get("strength"), "max": o_.get("max"),
                              "area_km2": o_.get("area_km2"), "pos": o_["pos"], "near_pos": o_.get("near_pos"), "outline": o_.get("outline"),
                              "why": o_.get("why") or o_.get("verdict"), "edge_rate_kmh": o_.get("edge_rate_kmh"), "top_c": o_.get("top_c")})
                 # 2026-12-10 (user): passing storms get a path line too - DISPLAY ONLY, the tracker's own movement estimate
