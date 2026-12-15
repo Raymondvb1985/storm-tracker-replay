@@ -12,7 +12,7 @@ COLS = 'alerts false | sirens f.sir | storms no-alert med-lead >=30 | no-siren s
 def compact(r):
     x = r['v']['base']; c = x['counts']
     return dict(night=r['night'], alerts=c.get('alerts', 0) - c.get('passed', 0), false=c.get('false', 0), sirens=c.get('sirens', 0), fs=c.get('false_sirens', 0),
-                arr=[[e['arrive'], e.get('first_alert_lead'), e.get('first_siren_lead')] for e in x['arrivals'] if not e.get('cont')], cont=sum(1 for e in x['arrivals'] if e.get('cont')), clear=c.get('clear_min', []),
+                arr=[[e['arrive'], e.get('first_alert_lead'), e.get('first_siren_lead'), sum(1 for t_, k_ in (r.get('gs') or []) if e['t0'] <= t_ <= e['t0'] + 1800 and k_ <= 8)] for e in x['arrivals'] if not e.get('cont')], cont=sum(1 for e in x['arrivals'] if e.get('cont')), clear=c.get('clear_min', []),
                 l2=sum(1 for q in x['ser'] if q[1] >= 2) * 3, rec=sum(1 for q in x['ser'] if q[2]) * 3, ea=[[q[0], q[1], q[2]] for q in x['ea']], crashes=r.get('crashes', 0))
 
 
@@ -21,7 +21,7 @@ def tot(P):
     for p in P:
         for k in ('alerts', 'false', 'sirens', 'fs', 'l2', 'rec'): a[k] += p[k]
         cl += p['clear']
-        for _, l, s in p['arr']:
+        for _, l, s in [q[:3] for q in p['arr']]:
             a['arr'] += 1
             if l is None or l < 0: a['none'] += 1
             else: leads.append(l)
@@ -29,6 +29,14 @@ def tot(P):
             else: sl.append(s)
     return '%6d %5d | %6d %5d | %6d %8d %8s %4d | %8d %10s | %13s %3d | %7.1f %8.1f' % (a['alerts'], a['false'], a['sirens'], a['fs'], a['arr'], a['none'], med(leads),
             sum(v >= 30 for v in leads), a['nosir'], med(sl), med(cl), sum(v > 60 for v in cl), a['l2'] / 60, a['rec'] / 60)
+
+
+def tot2(P):
+    """2026-12-15 (user): storms of 2 or more ground strikes within 8 km in the half hour from the arrival, apart from single stray strikes"""
+    A = [q for p in P for q in p['arr']]
+    if not A or any(len(q) < 4 for q in A): return 'not kept for this run'
+    big = [q for q in A if q[3] >= 2]; one = [q for q in A if q[3] < 2]; un = lambda Q: sum(1 for q in Q if q[1] is None or q[1] < 0); ld = [q[1] for q in big if q[1] is not None and q[1] >= 0]
+    return '%d storms, %d with no alert, median lead %s min, %d warned 30+ min ahead   |   single strike: %d arrivals, %d with no alert' % (len(big), un(big), med(ld), sum(v >= 30 for v in ld), len(one), un(one))
 
 
 def main():
@@ -61,6 +69,8 @@ def main():
             common = [i for i in ids if i in ref['places']]
             if len(common) != len(ids): W('%-12s| %s   (the %d place-days both runs have)' % ('this run', tot([P[i] for i in common]), len(common)))
             W('%-12s| %s' % ('reference', tot([ref['places'][i] for i in common])))
+        W('   storms of 2+ strikes   this run : %s' % tot2([P[i] for i in ids]))
+        if ref: W('   storms of 2+ strikes   reference: %s' % tot2([ref['places'][i] for i in ids if i in ref['places']]))
         W('')
     if ref:
         dif = [i for i in sorted(P) if i in ref['places'] and P[i]['ea'] != ref['places'][i]['ea']]

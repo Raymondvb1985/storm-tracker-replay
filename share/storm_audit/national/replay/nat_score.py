@@ -186,7 +186,7 @@ def score_place(tr, alerts, lv=(), count=None):
         prev_end = a1
         if cont:
             ev.append(dict(arrive=N.hm(a0), until=N.hm(a1), how='continues', limited=False, first_alert_lead=None, first_siren_lead=None, early60=False, confirmed30=False,
-                           cleared=any(a['title'] == 'Storm has passed' and a['t'] > a1 for a in alerts), clear_due=False, cont=True))
+                           cleared=any(a['title'] == 'Storm has passed' and a['t'] > a1 for a in alerts), clear_due=False, cont=True, n8=tr.gs_n(a0, a0 + 1800, 8)))
             c['arr_cont'] += 1; continue
         h = [t for t in hi if t <= a0 + 1200]
         ep = a0
@@ -202,7 +202,8 @@ def score_place(tr, alerts, lv=(), count=None):
                  first_siren_lead=None if fs is None else round((a0 - fs) / 60),
                  early60=any(a0 - a['t'] >= 3600 for a in pre),
                  confirmed30=any(a0 - a['t'] >= 1800 and (a['siren'] or a['title'].startswith(CONF)) for a in pre),
-                 cleared=any(a['title'] == 'Storm has passed' and a['t'] > a1 for a in alerts), clear_due=a1 + 5400 <= tr.t1)
+                 cleared=any(a['title'] == 'Storm has passed' and a['t'] > a1 for a in alerts), clear_due=a1 + 5400 <= tr.t1,
+                 n8=tr.gs_n(a0, a0 + 1800, 8))        # 2026-12-15: ground strikes within 8 km in the half hour from the arrival (1 = a single stray strike)
         ev.append(e)
         c['arrivals'] += 1; c['arr_' + e['how']] += 1
         if lim: c['arr_limited'] += 1

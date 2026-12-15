@@ -695,6 +695,15 @@ def build_report(ND, state, status, S):
         L.append('  %-22s %d alerts (%d with siren): false %d (of which nothing within 10 km: %d), duplicates %d, late %d; all-clears %d, later than 60 min: %d%s' % (
             '', f('alerts'), f('sirens'), f('false'), f('false_far'), f('duplicate'), f('late'), f('clear_n'), f('clear_late'),
             (', median %s min after the last lightning' % S.med(c.get('clear_min') or [])) if c.get('clear_min') else ''))
+        try:                                                     # 2026-12-15 (user): single stray strikes stay counted above; storms of 2+ strikes get their own line
+            ar2 = [e for x in ok for e in ((x.get('rules') or {}).get(label) or {}).get('arrivals') or [] if not e.get('cont') and e.get('n8') is not None]
+            if ar2:
+                big = [e for e in ar2 if e['n8'] >= 2]; fl2 = [e for e in big if not e.get('limited')]; wn = lambda E: sum(1 for e in E if (e.get('first_alert_lead') or 0) > 0)
+                one = [e for e in ar2 if e['n8'] < 2]
+                L.append('  %-22s of them with 2 or more strikes within 8 km in the next half hour: %d; early: %s; confirmed: %s; no announcement: %d      (a single strike only: %d arrivals, %d of them unannounced)' % (
+                    '', len(big), pct(sum(1 for e in fl2 if e.get('early60')), len(fl2)), pct(sum(1 for e in fl2 if e.get('confirmed30')), len(fl2)), len(big) - wn(big), len(one), len(one) - wn(one)))
+                two[label]['arr2'] = len(big); two[label]['arr2_unwarned'] = len(big) - wn(big)
+        except Exception as e_: L.append('  (2+ strike line failed: %r)' % e_)
     if ok:
         L.append('  rule copy against the engine: level equal on %d of %d runs, same alerts at %d of %d places%s' % (ag[0], ag[1], same, len(ok),
                  '' if (ag[0] == ag[1] and same == len(ok)) else '   <-- THE RULE COPY DIFFERS FROM THE ENGINE: read the "copy" rows with care'))
