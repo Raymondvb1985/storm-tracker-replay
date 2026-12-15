@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,H5n"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -2843,11 +2843,15 @@ def main():
     if saws_hit and (SAT and SAT.get("t15") is not None and SAT["t15"] > -45) and (saws.get("over_now") or (closing < 0 and nk > 10)):
         saws_hit = False
         L["radar_rain_only"] = True
+    # G (draft 2026-12-15): a storm on the doorstep that the movement says is leaving or passing - lightning within 15 km, a fresh radar cell
+    # within 12 km and a storm cloud (-40 C or colder) over the place.  Westonaria 14 Dec 13:06 and gS2650E2650 13:23 were hit like this at level 1.
+    _g_door = bool("G" in _DR and saws and not saws.get("stale") and saws.get("nearest_km") is not None and saws["nearest_km"] <= 12
+                   and nk is not None and nk <= 15 and SAT and SAT.get("t15") is not None and SAT["t15"] <= -40)
     if not concern and SAT and SAT.get("eta") is not None:
         soft_eta = SAT["eta"]
         L["track"] = "Satellite: tall storm cloud (top %d C) with lightning %d km %s, on the wind towards you, about %d min away" % (
             SAT["up_top"], SAT["up_km"], SAT["up_dir"], SAT["eta"])
-    elif not concern and saws_hit:
+    elif not concern and (saws_hit or _g_door):
         # alerts audit 2026-12-04 (R4): "STORM IMMINENT, over your home now" at 01:35 and 08:47 with lightning 22-28 km
         # away and 0.0-0.2 mm of rain.  A radar cell alone counts down to 30 min at most; "now" needs lightning within 10 km.
         soft_eta = 0 if (saws.get("over_now") and nk is not None and nk <= 10) else 60 if _r2_60 else 30
@@ -2861,6 +2865,15 @@ def main():
         concern = True
         if not tracked and not soft:
             L["track"] = "Storm cloud overhead (top %d C), nearest lightning %d km %s" % (SAT["t15"], int(nk + 0.5), L.get("compass", ""))
+    if "S" in _DR:
+        _sn = time.time()
+        if (soft or cloud_near) and not tracked and not overhead_now:
+            st["hold_soft"] = {"ts": _sn, "eta": soft_eta if soft else None, "track": L.get("track")}
+        elif not concern and st.get("hold_soft") and 0 <= _sn - st["hold_soft"]["ts"] <= 7 * 60 and st.get("level", 0) >= 2 and nk is not None and nk <= 40:
+            _se = st["hold_soft"].get("eta")
+            soft_eta = max(0, (30 if _se is None else _se) - int(round((_sn - st["hold_soft"]["ts"]) / 60.0)))
+            soft = True; concern = True; L["held_soft"] = True
+            if st["hold_soft"].get("track"): L["track"] = st["hold_soft"]["track"]
     cell_km = min([c["km"] for c in tracked] + ([0] if overhead_now else []) + ([nk if nk is not None else 20] if (soft or cloud_near) else [])) if concern else None
     cell_eta = min([c["eta_min"] for c in tracked if c.get("eta_min") is not None and not c.get("stalled")] + ([0] if overhead_now else []) + ([soft_eta] if soft else []) or [None]) if concern else None
     cell_max = max([c["max"] for c in tracked] + [L.get("max_int_10", 0) if overhead_now else 0]) if concern else 0
