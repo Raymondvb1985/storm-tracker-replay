@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,T"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -3270,6 +3270,8 @@ def main():
             st["cd_title"] = "Storm intensifying"
             st["cd_msg"] = "Storm update. The storm has intensified: %s. %s.%s %s%s" % (", ".join(why), pos, arr, expect, hail_reason)
             st["cd_siren"] = bool(severe_now or hail in ("likely", "possible"))
+            if "N" in _DR and SAT and not (SAT.get("n20") or 0) and (nk is None or nk > 10) and hail != "likely":
+                st["cd_siren"] = False             # draft N 2026-12-16: 31 false against 14 good sirens of this kind on 240 place-days
             st["cd_hail_siren"] = bool(hail in ("likely", "possible"))
             st["cd_critical"] = bool(hail == "likely")
             log = st.get("log", [])
