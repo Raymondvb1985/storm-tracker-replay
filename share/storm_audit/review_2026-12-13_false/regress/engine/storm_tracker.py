@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,T"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -1334,6 +1334,8 @@ def confirm_eta(tracked, hist, arr, now_ts, lat, lon, age_min, cands=None, own=N
                 state = "stalled"
         elif eta is None or eta > 60 or own_km > 60:          # nothing to check the movement-based time against
             state = "far"
+        if state == "ok" and "T" in _DR and own_km is not None and eta is not None:
+            eta = max(eta, float(max(0, own_km - margin)))
         if state == "ok":
             e_ = c["eta_min"] = int(round(eta))
             if c["kind"] == "hit":
