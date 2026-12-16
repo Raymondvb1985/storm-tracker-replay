@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,K"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -1920,6 +1920,19 @@ def main():
                     if math.hypot(_ove, _ovn) <= 90:
                         if math.hypot(_fve, _fvn) >= 2: cve, cvn, _vsrc = (_fve + _ove) / 2, (_fvn + _ovn) / 2, "field + own"
                         else: cve, cvn, _vsrc = _ove, _ovn, "own"
+            if "K" in _DR and _vsrc == "radar forecast":
+                def _kf(ve_, vn_):
+                    s2_ = ve_ * ve_ + vn_ * vn_
+                    for q_ in comp:
+                        d_, b_ = polar(*q_)
+                        if d_ <= 15: return True
+                        if s2_ < 4: continue
+                        e_, n_ = d_ * math.sin(math.radians(b_)), d_ * math.cos(math.radians(b_))
+                        t_ = -(e_ * ve_ + n_ * vn_) / s2_
+                        if 0 < t_ <= 3 and math.hypot(e_ + ve_ * t_, n_ + vn_ * t_) <= 15: return True
+                    return False
+                if not _kf(cve, cvn) and _kf(_fve, _fvn):
+                    cve, cvn, _vsrc = _fve, _fvn, "field (radar said leaving)"
             cs2 = cve * cve + cvn * cvn
             cspd = math.sqrt(cs2)
             best_cpa, best_t, hit_t = None, None, None
