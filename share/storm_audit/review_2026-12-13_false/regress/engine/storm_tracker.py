@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,K"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,K3"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -1920,7 +1920,7 @@ def main():
                     if math.hypot(_ove, _ovn) <= 90:
                         if math.hypot(_fve, _fvn) >= 2: cve, cvn, _vsrc = (_fve + _ove) / 2, (_fvn + _ovn) / 2, "field + own"
                         else: cve, cvn, _vsrc = _ove, _ovn, "own"
-            if "K" in _DR and _vsrc == "radar forecast":
+            if ("K" in _DR or ("K3" in _DR and (L.get("nearest_km") if L.get("nearest_km") is not None else 999) <= 30)) and _vsrc == "radar forecast":   # K3 2026-12-17: keep only with lightning within 30 km
                 def _kf(ve_, vn_):
                     s2_ = ve_ * ve_ + vn_ * vn_
                     for q_ in comp:
