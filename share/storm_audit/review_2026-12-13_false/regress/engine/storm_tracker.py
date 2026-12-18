@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,U,W"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -426,7 +426,11 @@ def cloud_tops_prev(lat, lon, t_frame, minutes, errs):
         have = ""
     if have != stamp or not os.path.exists(fn):
         try:
-            rq = urllib.request.Request("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true" % (stamp, tx, ty),
+            try:                                           # the same (first) version as the newest picture, see cloud_tops
+                _mx = (json.load(open(SAT_F)).get("mx") or {}).get((t_frame - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:00Z"))
+            except Exception:
+                _mx = None
+            rq = urllib.request.Request("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true%s" % (stamp, tx, ty, ("&maxt=" + _mx) if _mx else ""),
                                         headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(rq, timeout=10) as r:
                 b = r.read()
@@ -897,11 +901,20 @@ def cloud_tops(lat, lon, errs):
         d["try"] = now
         try:
             newest = None
+            # 2026-12-18 (user: "the distortion would have to be the same from start to finish"): every frame is published
+            # twice - first with source deg0e, ~4 min later with deg0emtg - and over the east of the country the later one
+            # sits 13-20 km further east (the first is the one that matches ground strikes: 1 km against 12-14 km).  A
+            # picture fetched late, and every EARLIER picture fetched by cloud_tops_prev, silently came in the later
+            # version.  The publish time of each frame's first version is kept and asked for by name (&maxt=).
+            mx = d.get("mx") or {}
             for im in json.loads(get(SAT_INFO)).get("images") or []:
                 src = [q for q in im.get("sources") or [] if str(q.get("sat", "")).startswith("deg0e")]
                 if not src or src[0].get("frame_time") == im.get("frame_time"):       # Meteosat scan for this frame is in
                     if newest is None or im["frame_time"] > newest:
                         newest = im["frame_time"]
+                if im.get("update_time") and any(q.get("sat") == "deg0e" and q.get("frame_time") == im.get("frame_time") for q in im.get("sources") or []):
+                    mx[im["frame_time"]] = "".join(c_ for c_ in str(im["update_time"]) if c_.isdigit())
+            d["mx"] = dict(sorted(mx.items())[-160:])
             if newest:
                 d["frame"] = newest
         except Exception as e:
@@ -919,7 +932,8 @@ def cloud_tops(lat, lon, errs):
     if tiles.get(key) != frame or not os.path.exists(fn):
         try:
             stamp = frame[:10] + "-" + frame[11:13] + frame[14:16] + "00"
-            b = get("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true" % (stamp, tx, ty))
+            _mx = (d.get("mx") or {}).get(frame)
+            b = get("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true%s" % (stamp, tx, ty, ("&maxt=" + _mx) if _mx else ""))
             if b[:4] != b"\x89PNG":
                 raise ValueError("not a picture")
             open(fn + ".%d.tmp" % os.getpid(), "wb").write(b)
@@ -1407,7 +1421,7 @@ def main():
             if _d <= follow:
                 lat, lon = _loc
             else:                                  # moved: new centre, forget the old picture, keep the counters
-                _keep = {k: _st0[k] for k in ("alert_seq", "cd_seq", "log", "last_notify_ts") if k in _st0}
+                _keep = {k: _st0[k] for k in ("alert_seq", "cd_seq", "log", "last_notify_ts", "uq_ts") if k in _st0}
                 json.dump(_keep, open(STATE_F, "w"))
                 try:
                     os.remove(os.path.join(BASE, "storm_frames_%s.json" % site))
@@ -3318,7 +3332,9 @@ def main():
         _uv = bool(level == 2 and not st.get(("alert" if f_a else "cd") + "_siren") and not (SAT and (SAT.get("n20") or 0)))
         _uq = bool(_uv and (("U" in _DR and time.time() - st.get("last_notify_ts", 0) < 20 * 60) or ("V" in _DR and st.get("uv_sent"))))
         if t_ == "Storm has passed": st.pop("uv_sent", None)
-        if not urgent and (_uq or time.time() - st.get("last_notify_ts", 0) < QUIET_MIN * 60):
+        _q9 = time.time() - max(st.get("last_notify_ts", 0), st.get("uq_ts", 0) if "W" in _DR else 0) < QUIET_MIN * 60
+        if "W" in _DR and _uq and not _q9 and not urgent: st["uq_ts"] = time.time()   # W: a held-back message still starts the 9-minute gap, as in the base
+        if not urgent and (_uq or _q9):
             if f_c and t_ == "Storm intensifying" and _pre_snap:
                 st["warn_snap"] = _pre_snap           # not lost: announced once the quiet period is over
             _undo(_AK if f_a else _CK, "quiet period")
