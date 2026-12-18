@@ -424,7 +424,11 @@ def cloud_tops_prev(lat, lon, t_frame, minutes, errs):
         have = ""
     if have != stamp or not os.path.exists(fn):
         try:
-            rq = urllib.request.Request("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true" % (stamp, tx, ty),
+            try:                                           # the same (first) version as the newest picture, see cloud_tops
+                _mx = (json.load(open(SAT_F)).get("mx") or {}).get((t_frame - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:00Z"))
+            except Exception:
+                _mx = None
+            rq = urllib.request.Request("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true%s" % (stamp, tx, ty, ("&maxt=" + _mx) if _mx else ""),
                                         headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(rq, timeout=10) as r:
                 b = r.read()
@@ -895,11 +899,20 @@ def cloud_tops(lat, lon, errs):
         d["try"] = now
         try:
             newest = None
+            # 2026-12-18 (user: "the distortion would have to be the same from start to finish"): every frame is published
+            # twice - first with source deg0e, ~4 min later with deg0emtg - and over the east of the country the later one
+            # sits 13-20 km further east (the first is the one that matches ground strikes: 1 km against 12-14 km).  A
+            # picture fetched late, and every EARLIER picture fetched by cloud_tops_prev, silently came in the later
+            # version.  The publish time of each frame's first version is kept and asked for by name (&maxt=).
+            mx = d.get("mx") or {}
             for im in json.loads(get(SAT_INFO)).get("images") or []:
                 src = [q for q in im.get("sources") or [] if str(q.get("sat", "")).startswith("deg0e")]
                 if not src or src[0].get("frame_time") == im.get("frame_time"):       # Meteosat scan for this frame is in
                     if newest is None or im["frame_time"] > newest:
                         newest = im["frame_time"]
+                if im.get("update_time") and any(q.get("sat") == "deg0e" and q.get("frame_time") == im.get("frame_time") for q in im.get("sources") or []):
+                    mx[im["frame_time"]] = "".join(c_ for c_ in str(im["update_time"]) if c_.isdigit())
+            d["mx"] = dict(sorted(mx.items())[-160:])
             if newest:
                 d["frame"] = newest
         except Exception as e:
@@ -917,7 +930,8 @@ def cloud_tops(lat, lon, errs):
     if tiles.get(key) != frame or not os.path.exists(fn):
         try:
             stamp = frame[:10] + "-" + frame[11:13] + frame[14:16] + "00"
-            b = get("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true" % (stamp, tx, ty))
+            _mx = (d.get("mx") or {}).get(frame)
+            b = get("https://sat.windy.com/satellite/composite/%s/5/%d/%d/visir.png?mosaic=true%s" % (stamp, tx, ty, ("&maxt=" + _mx) if _mx else ""))
             if b[:4] != b"\x89PNG":
                 raise ValueError("not a picture")
             open(fn + ".%d.tmp" % os.getpid(), "wb").write(b)
