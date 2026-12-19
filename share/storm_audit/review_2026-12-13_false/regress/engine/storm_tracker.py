@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-LC_ON = True; LC_MIN = 20.0; LC_KM = 10.0; LC_RADAR = False      # DRAFT LC 2026-12-19 (review_2026-12-19_allclear/mkclear.py) - NOT LIVE
+LC_ON = True; LC_MIN = 30.0; LC_KM = 10.0; LC_RADAR = False      # DRAFT LC 2026-12-19 (review_2026-12-19_allclear/mkclear.py) - NOT LIVE
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
                       # must not be switched on-off-on (grid relay faults).  Was 30; user found that too long.
