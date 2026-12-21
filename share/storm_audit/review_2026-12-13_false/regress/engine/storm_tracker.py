@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F2"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -3334,7 +3334,7 @@ def main():
         if t_ == "Storm has passed": st.pop("uv_sent", None)
         _q9 = time.time() - max(st.get("last_notify_ts", 0), st.get("uq_ts", 0) if "W" in _DR else 0) < QUIET_MIN * 60
         if "W" in _DR and _uq and not _q9 and not urgent: st["uq_ts"] = time.time()   # W: a held-back message still starts the 9-minute gap, as in the base
-        _fs = bool(("F" in _DR or ("F2" in _DR and str(t_).startswith("Storm in about"))) and not urgent and (_uq or _q9) and st.get(("alert" if f_a else "cd") + "_siren")
+        _fs = bool(("F" in _DR or ("F2" in _DR and str(t_).startswith("Storm in about")) or ("F3" in _DR and str(t_) in ("Storm in about 15 minutes", "Storm in about 10 minutes", "Storm in about 5 minutes"))) and not urgent and (_uq or _q9) and st.get(("alert" if f_a else "cd") + "_siren")
                    and time.time() - max(st.get("siren_ts", 0), st.get("fs_ts", 0)) > SIREN_REARM_MIN * 60)   # draft F 2026-12-21
         if _fs: st["fs_ts"] = time.time()
         if not urgent and not _fs and (_uq or _q9):
