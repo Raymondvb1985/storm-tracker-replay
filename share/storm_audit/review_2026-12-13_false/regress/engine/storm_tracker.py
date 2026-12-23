@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3,E"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -81,6 +81,57 @@ def http(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "storm-tracker/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+def _plx_k(lat, lon, sat_lon):
+    """Draft P 2026-12-23.  A cloud top is seen at a slant, so in the picture it sits away from the point under the
+    satellite: -> (km east, km south) of that shift per km of cloud-top height, for a satellite over the equator at
+    sat_lon.  Measured against ground strikes 19-23 Dec: later picture version (satellite at 0 E) cold cloud ~12 km
+    east and ~12 km south of the strikes; first version (satellite at 45.5 E) ~5-8 km west, 9-12 km south."""
+    la, dl = math.radians(lat), math.radians(sat_lon - lon)
+    cg = math.cos(la) * math.cos(dl)
+    tz = math.sqrt(max(0.0, 1 - cg * cg)) / max(0.05, cg - 6371.0 / 42164.0)     # tan of the viewing angle from straight up
+    th = math.atan2(math.sin(dl), -math.sin(la) * math.cos(dl))                   # bearing from the place to the point under the satellite
+    return -math.sin(th) * tz, math.cos(th) * tz
+
+
+def _plx_reader(ir, n, tx, ty, kmpx, ke, ks):
+    """Draft P: top_c(lat, lon, radius_km) that reads the picture where a cloud over that spot is actually drawn."""
+    def scan(px, py, r):
+        best = None
+        for y in range(int(py) - r, int(py) + r + 1):
+            if not 0 <= y < 256:
+                continue
+            row = ir[y]
+            for x in range(int(px) - r, int(px) + r + 1):
+                if 0 <= x < 256 and (x - px) ** 2 + (y - py) ** 2 <= r * r + 1:
+                    v = row[x]
+                    if v == 0:
+                        continue
+                    if ((x >> 4) + (y >> 4)) & 1:
+                        v = 255 - v
+                    if best is None or v > best:
+                        best = v
+        return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+
+    def hgt(t):                                            # cloud-top height above sea level, km, from its temperature
+        return min(17.0, 4.8 - t / 7.0) if t < 0 else max(1.5, 4.8 - t / 6.5)
+
+    def top_c(la, lo, radius_km):
+        px = ((lo + 180) / 360.0 * n - tx) * 256
+        py = ((1 - math.asinh(math.tan(math.radians(la))) / math.pi) / 2 * n - ty) * 256
+        r = max(1, int(round(radius_km / kmpx)))
+        t1 = scan(px + ke * 13.0 / kmpx, py + ks * 13.0 / kmpx, r)      # first as a tall storm top (13 km)
+        if t1 is None:
+            return scan(px, py, r)
+        h1 = hgt(t1)
+        if abs(h1 - 13.0) <= 3.0:
+            return t1
+        t2 = scan(px + ke * h1 / kmpx, py + ks * h1 / kmpx, r)          # lower cloud: read again where a top of that height is drawn
+        if t2 is None or abs(hgt(t2) - h1) > 3.0:                       # that spot shows cloud of another height: it belongs elsewhere
+            return t1
+        return t2
+    return top_c
 
 
 def png_rgba(b):
@@ -473,6 +524,16 @@ def cloud_tops_prev(lat, lon, t_frame, minutes, errs):
                     if best is None or v > best:
                         best = v
         return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+    if "P" in _DR:                                          # draft P 2026-12-23: slanted-view correction
+        try:
+            _fr = (t_frame - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:00Z")
+            try:
+                _f1 = bool((json.load(open(SAT_F)).get("mx") or {}).get(_fr))
+            except Exception:
+                _f1 = False
+            top_c = _plx_reader(ir, n, tx, ty, kmpx, *_plx_k(lat, lon, 45.5 if (_f1 or _fr < "2026-12-22T13:20") else 0.0))
+        except Exception:
+            pass
     return top_c
 
 
@@ -986,6 +1047,12 @@ def cloud_tops(lat, lon, errs):
                     if best is None or v > best:
                         best = v
         return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+    if "P" in _DR:                                          # draft P 2026-12-23: slanted-view correction; pictures before
+        try:                                               # 22 Dec 15:20 SAST (old recordings) were all the first version
+            _f1 = bool((d.get("mx") or {}).get(tiles[key])) or tiles[key] < "2026-12-22T13:20"
+            top_c = _plx_reader(ir, n, tx, ty, kmpx, *_plx_k(lat, lon, 45.5 if _f1 else 0.0))
+        except Exception as e:
+            errs.append("sat parallax %s" % str(e)[:40])
     t_frame = datetime.strptime(tiles[key][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
     return top_c, t_frame
 
