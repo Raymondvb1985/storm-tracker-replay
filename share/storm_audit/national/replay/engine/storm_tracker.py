@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -81,6 +81,57 @@ def http(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "storm-tracker/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+def _plx_k(lat, lon, sat_lon):
+    """Draft P 2026-12-23.  A cloud top is seen at a slant, so in the picture it sits away from the point under the
+    satellite: -> (km east, km south) of that shift per km of cloud-top height, for a satellite over the equator at
+    sat_lon.  Measured against ground strikes 19-23 Dec: later picture version (satellite at 0 E) cold cloud ~12 km
+    east and ~12 km south of the strikes; first version (satellite at 45.5 E) ~5-8 km west, 9-12 km south."""
+    la, dl = math.radians(lat), math.radians(sat_lon - lon)
+    cg = math.cos(la) * math.cos(dl)
+    tz = math.sqrt(max(0.0, 1 - cg * cg)) / max(0.05, cg - 6371.0 / 42164.0)     # tan of the viewing angle from straight up
+    th = math.atan2(math.sin(dl), -math.sin(la) * math.cos(dl))                   # bearing from the place to the point under the satellite
+    return -math.sin(th) * tz, math.cos(th) * tz
+
+
+def _plx_reader(ir, n, tx, ty, kmpx, ke, ks):
+    """Draft P: top_c(lat, lon, radius_km) that reads the picture where a cloud over that spot is actually drawn."""
+    def scan(px, py, r):
+        best = None
+        for y in range(int(py) - r, int(py) + r + 1):
+            if not 0 <= y < 256:
+                continue
+            row = ir[y]
+            for x in range(int(px) - r, int(px) + r + 1):
+                if 0 <= x < 256 and (x - px) ** 2 + (y - py) ** 2 <= r * r + 1:
+                    v = row[x]
+                    if v == 0:
+                        continue
+                    if ((x >> 4) + (y >> 4)) & 1:
+                        v = 255 - v
+                    if best is None or v > best:
+                        best = v
+        return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+
+    def hgt(t):                                            # cloud-top height above sea level, km, from its temperature
+        return min(17.0, 4.8 - t / 7.0) if t < 0 else max(1.5, 4.8 - t / 6.5)
+
+    def top_c(la, lo, radius_km):
+        px = ((lo + 180) / 360.0 * n - tx) * 256
+        py = ((1 - math.asinh(math.tan(math.radians(la))) / math.pi) / 2 * n - ty) * 256
+        r = max(1, int(round(radius_km / kmpx)))
+        t1 = scan(px + ke * 13.0 / kmpx, py + ks * 13.0 / kmpx, r)      # first as a tall storm top (13 km)
+        if t1 is None:
+            return scan(px, py, r)
+        h1 = hgt(t1)
+        if abs(h1 - 13.0) <= 3.0:
+            return t1
+        t2 = scan(px + ke * h1 / kmpx, py + ks * h1 / kmpx, r)          # lower cloud: read again where a top of that height is drawn
+        if t2 is None or abs(hgt(t2) - h1) > 3.0:                       # that spot shows cloud of another height: it belongs elsewhere
+            return t1
+        return t2
+    return top_c
 
 
 def png_rgba(b):
@@ -473,6 +524,16 @@ def cloud_tops_prev(lat, lon, t_frame, minutes, errs):
                     if best is None or v > best:
                         best = v
         return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+    if "P" in _DR:                                          # draft P 2026-12-23: slanted-view correction
+        try:
+            _fr = (t_frame - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:00Z")
+            try:
+                _f1 = bool((json.load(open(SAT_F)).get("mx") or {}).get(_fr))
+            except Exception:
+                _f1 = False
+            top_c = _plx_reader(ir, n, tx, ty, kmpx, *_plx_k(lat, lon, 45.5 if (_f1 or _fr < "2026-12-22T13:20") else 0.0))
+        except Exception:
+            pass
     return top_c
 
 
@@ -907,13 +968,26 @@ def cloud_tops(lat, lon, errs):
             # picture fetched late, and every EARLIER picture fetched by cloud_tops_prev, silently came in the later
             # version.  The publish time of each frame's first version is kept and asked for by name (&maxt=).
             mx = d.get("mx") or {}
+            _all, _late = set(), set()
             for im in json.loads(get(SAT_INFO)).get("images") or []:
                 src = [q for q in im.get("sources") or [] if str(q.get("sat", "")).startswith("deg0e")]
                 if not src or src[0].get("frame_time") == im.get("frame_time"):       # Meteosat scan for this frame is in
+                    _all.add(im["frame_time"])
                     if newest is None or im["frame_time"] > newest:
                         newest = im["frame_time"]
                 if im.get("update_time") and any(q.get("sat") == "deg0e" and q.get("frame_time") == im.get("frame_time") for q in im.get("sources") or []):
                     mx[im["frame_time"]] = "".join(c_ for c_ in str(im["update_time"]) if c_.isdigit())
+                if any(str(q.get("sat", "")).startswith("deg0e") and q.get("sat") != "deg0e" and q.get("frame_time") == im.get("frame_time") for q in im.get("sources") or []):
+                    _late.add(im["frame_time"])
+            # 2026-12-23 (user's decision): since 22 Dec most frames are published ONCE (deg0emtg only) and a first version
+            # exists for about one frame an hour, so pictures came in a mix of the two versions, ~10 km apart: a false jump
+            # at every change of version (measured on the recorded tiles).  First versions are now used only while each of
+            # the newest 6 frames has one; otherwise every picture is taken in the later version, and a frame counts as
+            # published only once that later version is in.  The recorder reads "mx" from the same file and follows.
+            if any(f_ not in mx for f_ in sorted(_all)[-6:]):
+                mx = {}
+                if _late:
+                    newest = max(_late)
             d["mx"] = dict(sorted(mx.items())[-160:])
             if newest:
                 d["frame"] = newest
@@ -973,6 +1047,12 @@ def cloud_tops(lat, lon, errs):
                     if best is None or v > best:
                         best = v
         return None if best is None else round(321.25 - 0.5431 * best - 273.15)
+    if "P" in _DR:                                          # draft P 2026-12-23: slanted-view correction; pictures before
+        try:                                               # 22 Dec 15:20 SAST (old recordings) were all the first version
+            _f1 = bool((d.get("mx") or {}).get(tiles[key])) or tiles[key] < "2026-12-22T13:20"
+            top_c = _plx_reader(ir, n, tx, ty, kmpx, *_plx_k(lat, lon, 45.5 if _f1 else 0.0))
+        except Exception as e:
+            errs.append("sat parallax %s" % str(e)[:40])
     t_frame = datetime.strptime(tiles[key][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
     return top_c, t_frame
 
@@ -1327,7 +1407,10 @@ def confirm_eta(tracked, hist, arr, now_ts, lat, lon, age_min, cands=None, own=N
                 r_prev = rate if (r_now is not None and 6 <= r_now <= 80) else None      # still closing right now
             if not (closing and rate >= 10 and own_km <= 60 and near_path and r_prev is not None and 10 <= r_prev <= 80):
                 rest.append(c); continue
-            c["kind"] = "hit"; c["fromEdge"] = True; c["cpa_km"] = 0
+            if "E" in _DR and c.get("cpa_km") is not None and c["cpa_km"] > 10 and own_km > 15:      # draft E 2026-12-23
+                c["kind"] = "near"; c["fromEdge"] = True; c["cpa_km"] = int(round(min(c["cpa_km"], 15)))
+            else:
+                c["kind"] = "hit"; c["fromEdge"] = True; c["cpa_km"] = 0
         margin = 5 if c["kind"] == "hit" else 15
         state = "ok"
         if closing:
@@ -3334,7 +3417,10 @@ def main():
         if t_ == "Storm has passed": st.pop("uv_sent", None)
         _q9 = time.time() - max(st.get("last_notify_ts", 0), st.get("uq_ts", 0) if "W" in _DR else 0) < QUIET_MIN * 60
         if "W" in _DR and _uq and not _q9 and not urgent: st["uq_ts"] = time.time()   # W: a held-back message still starts the 9-minute gap, as in the base
-        if not urgent and (_uq or _q9):
+        _fs = bool(("F" in _DR or ("F2" in _DR and str(t_).startswith("Storm in about")) or ("F3" in _DR and str(t_) in ("Storm in about 15 minutes", "Storm in about 10 minutes", "Storm in about 5 minutes"))) and not urgent and (_uq or _q9) and st.get(("alert" if f_a else "cd") + "_siren")
+                   and time.time() - max(st.get("siren_ts", 0), st.get("fs_ts", 0)) > SIREN_REARM_MIN * 60)   # draft F 2026-12-21
+        if _fs: st["fs_ts"] = time.time()
+        if not urgent and not _fs and (_uq or _q9):
             if f_c and t_ == "Storm intensifying" and _pre_snap:
                 st["warn_snap"] = _pre_snap           # not lost: announced once the quiet period is over
             _undo(_AK if f_a else _CK, "quiet period")
@@ -3348,7 +3434,7 @@ def main():
     # ends the storm period.
     _n_a = st.get("alert_seq", 0) != (_pre["alert_seq"] or 0); _n_c = st.get("cd_seq", 0) != (_pre["cd_seq"] or 0)
     if _n_a and st.get("alert_title") == "Storm has passed":
-        st.pop("siren_ts", None)
+        st.pop("siren_ts", None); st.pop("fs_ts", None)
     elif _n_a or _n_c:
         _nk = "alert" if _n_a else "cd"; _nt = st.get(_nk + "_title")
         if st.get(_nk + "_siren"):
