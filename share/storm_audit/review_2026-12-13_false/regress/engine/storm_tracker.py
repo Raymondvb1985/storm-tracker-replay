@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3,M1,M2"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,M1,M2,M3"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -2087,6 +2087,15 @@ def main():
                                   # the patch grows on its flanks); the movement is measured from the cloud tops instead
                 cve_o, cvn_o = (mm_[0], mm_[1]) if mm_ else (cve, cvn)
                 cx_ = sum(q[0] for q in cp_) / float(len(cp_)); cy_ = sum(q[1] for q in cp_) / float(len(cp_))
+                try:                                        # M3, movement audit 2026-12-23: a strong storm (core) moves with the radar cell it sits on, as the band storms do since R1
+                    if "M3" in _DR and not mm_ and _rad_v:
+                        _c3la, _c3lo = lat + SPAN - (cy_ + 0.5) * 2 * SPAN / PX, lon - SPAN + (cx_ + 0.5) * 2 * SPAN / PX
+                        _c3k = 111.32 * math.cos(math.radians(_c3la))
+                        _c3b = min(_rad_v, key=lambda r_: math.hypot((r_[0] - _c3la) * 110.57, (r_[1] - _c3lo) * _c3k))
+                        if math.hypot((_c3b[0] - _c3la) * 110.57, (_c3b[1] - _c3lo) * _c3k) <= 20:
+                            cve_o, cvn_o = _c3b[2], _c3b[3]
+                except Exception:
+                    pass
                 dk_, br_ = polar(cx_, cy_)
                 nq_ = min(cp_, key=lambda q: polar(*q)[0])
                 ed_, eb_ = polar(*nq_)
