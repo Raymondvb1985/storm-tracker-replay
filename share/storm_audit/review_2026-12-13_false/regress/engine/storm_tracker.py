@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,M1"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
@@ -1736,6 +1736,8 @@ def main():
                 if len(a) < 8 or len(bl) < 8: continue
                 rng = int(min(22, max(4, 90 * dt_h / min(kx, ky))))
                 best, bs, zero = 0, (0, 0), 0
+                if "M1" in _DR and rng % 2:                 # movement audit 2026-12-23: an odd range never visits the zero shift
+                    zero = sum(v * a.get((x, y), 0) for (x, y), v in bl)
                 for sx in range(-rng, rng + 1, 2):
                     for sy in range(-rng, rng + 1, 2):
                         sc = sum(v * a.get((x + sx, y + sy), 0) for (x, y), v in bl)
@@ -1965,7 +1967,11 @@ def main():
                     if tc > 0:
                         cp = math.hypot(qe + cve * tc, qn + cvn * tc)
                         if best_cpa is None or cp < best_cpa: best_cpa, best_t = cp, tc
-                        if cp <= 15 and (near_t is None or tc < near_t): near_t = tc
+                        if "M2" in _DR:                     # movement audit 2026-12-23: when it ENTERS the 15 km circle, not its closest point
+                            if cp <= 15:
+                                tn_ = max(0.0, tc - math.sqrt(225 - cp * cp) / cspd)
+                                if near_t is None or tn_ < near_t: near_t = tn_
+                        elif cp <= 15 and (near_t is None or tc < near_t): near_t = tc
                         if cp <= 5:
                             ta = max(0.0, tc - math.sqrt(25 - cp * cp) / cspd)
                             hit_t = ta if hit_t is None else min(hit_t, ta)

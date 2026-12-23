@@ -354,7 +354,8 @@ def trk_row(full, t, level):
         L = full.get('lightning') or {}; cs = []
         for c in (L.get('tracked') or []) + (L.get('passing') or []):
             if not isinstance(c, dict) or not c.get('pos'): continue
-            cs.append({k: c[k] for k in ('id', 'pos', 'kind', 'eta_min', 'cpa_km', 'km', 'area_km2', 'max', 'fromEdge', 'stalled') if c.get(k) is not None})
+            # 2026-12-23: vel / vsrc = each storm's own movement, so the scorecard sees the radar-forecast movement
+            cs.append({k: c[k] for k in ('id', 'pos', 'kind', 'eta_min', 'cpa_km', 'km', 'area_km2', 'max', 'fromEdge', 'stalled', 'vel', 'vsrc', 'fromCore', 'held') if c.get(k) is not None})
         if not cs: return None
         return [int(t), level or 0, L.get('vel_kmh'), L.get('motion_src'), cs, L.get('age_min')]
     except Exception:
