@@ -42,8 +42,10 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E,L,D"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
+import math as _m24
+_TC, _TS = _m24.cos(_m24.radians(12.0)), _m24.sin(_m24.radians(12.0))      # draft T 2026-12-24
 COOLDOWN_MIN = 10     # no storm of concern for this long = back to normal operation (backup release, all-clear).
                       # Not zero: cells flicker in and out between 5-min frames, and the Eskom relay / inverter
                       # must not be switched on-off-on (grid relay faults).  Was 30; user found that too long.
@@ -1408,7 +1410,7 @@ def confirm_eta(tracked, hist, arr, now_ts, lat, lon, age_min, cands=None, own=N
             if not (closing and rate >= 10 and own_km <= 60 and near_path and r_prev is not None and 10 <= r_prev <= 80):
                 rest.append(c); continue
             if "E" in _DR and c.get("cpa_km") is not None and c["cpa_km"] > 10 and own_km > 15:      # draft E 2026-12-23
-                c["kind"] = "near"; c["fromEdge"] = True; c["cpa_km"] = int(round(min(c["cpa_km"], 15)))
+                c["kind"] = "near"; c["fromEdge"] = True; c["cpa_km"] = int(round(c["cpa_km"] if "D" in _DR else min(c["cpa_km"], 15)))
             else:
                 c["kind"] = "hit"; c["fromEdge"] = True; c["cpa_km"] = 0
         margin = 5 if c["kind"] == "hit" else 15
@@ -1954,7 +1956,7 @@ def main():
                     b_, h_ = (_ctr(rc_["f60"]), 1.0) if rc_.get("f60") else (_ctr(rc_["f30"]), 0.5) if rc_.get("f30") else (None, None)
                     if b_ is None: continue
                     rve_ = (b_[1] - a_[1]) * 111.32 * math.cos(math.radians(a_[0])) / h_; rvn_ = (b_[0] - a_[0]) * 110.57 / h_
-                    if math.hypot(rve_, rvn_) <= 100: _rad_v.append((a_[0], a_[1], rve_, rvn_))
+                    if math.hypot(rve_, rvn_) <= 100 and not ("Z" in _DR and math.hypot(rve_, rvn_) < 2): _rad_v.append((a_[0], a_[1], rve_, rvn_))      # draft Z 2026-12-24: no forecast movement yet is not "standing still"
                 except Exception:
                     pass
         _old_c, _old_dt = [], None                              # B: storm centres (pixels) in the lightning picture of 15-30 min ago
@@ -2030,6 +2032,8 @@ def main():
                     return False
                 if not _kf(cve, cvn) and _kf(_fve, _fvn):
                     cve, cvn, _vsrc = _fve, _fvn, "field (radar said leaving)"
+            if "T" in _DR:                                   # draft T 2026-12-24 (test): 12 degrees to the left
+                cve, cvn = cve * _TC - cvn * _TS, cvn * _TC + cve * _TS
             cs2 = cve * cve + cvn * cvn
             cspd = math.sqrt(cs2)
             best_cpa, best_t, hit_t = None, None, None
@@ -2163,6 +2167,8 @@ def main():
                 mm_ = None        # the lightning-patch match was tried and dropped (69 km/h "SW" for a storm seen moving SE:
                                   # the patch grows on its flanks); the movement is measured from the cloud tops instead
                 cve_o, cvn_o = (mm_[0], mm_[1]) if mm_ else (cve, cvn)
+                if "T" in _DR:
+                    cve_o, cvn_o = cve_o * _TC - cvn_o * _TS, cvn_o * _TC + cve_o * _TS
                 cx_ = sum(q[0] for q in cp_) / float(len(cp_)); cy_ = sum(q[1] for q in cp_) / float(len(cp_))
                 dk_, br_ = polar(cx_, cy_)
                 nq_ = min(cp_, key=lambda q: polar(*q)[0])
@@ -2525,7 +2531,7 @@ def main():
                 # 2026-12-10 (user): passing storms get a path line too - DISPLAY ONLY, the tracker's own movement estimate
                 try:
                     ln_ = o_.get("line")
-                    ve_, vn_ = L.get("vel_kmh") or [0, 0]
+                    ve_, vn_ = (o_.get("vel") if ("L" in _DR and o_.get("vel")) else L.get("vel_kmh")) or [0, 0]      # draft L 2026-12-24
                     if not ln_ and math.hypot(ve_, vn_) >= 2:
                         ln_ = [[round(o_["pos"][0] + vn_ * h_ / 110.57, 3), round(o_["pos"][1] + ve_ * h_ / kxp_, 3)] for h_ in (0, 0.5, 1.0)]
                     if ln_:
@@ -2534,6 +2540,12 @@ def main():
                     pass
             for c_ in tracked:
                 c_.pop("_px", None)
+                try:                                         # draft L 2026-12-24: the storm's own movement for the card
+                    if "L" in _DR and not c_.get("move") and c_.get("vel") and math.hypot(*c_["vel"]) >= 2:
+                        _h24 = (math.degrees(math.atan2(c_["vel"][0], c_["vel"][1])) + 360) % 360
+                        c_["move"] = {"kmh": int(round(math.hypot(*c_["vel"]))), "heading": int(round(_h24)), "compass": COMPASS[int((_h24 + 11.25) // 22.5) % 16], "own": True, "src": c_.get("vsrc")}
+                except Exception:
+                    pass
                 # 2026-12-10 (user: "storm cell B has no tracking line"): a storm taken up by the lightning-edge rule had no
                 # path.  DISPLAY ONLY: its arrival comes from its edge closing on the place, so the line runs from the storm
                 # to the place; any other tracked storm without a line gets the general movement (now / +30 / +60 min).
@@ -2543,7 +2555,7 @@ def main():
                             c_["line"] = [[round(c_["pos"][0] + (lat - c_["pos"][0]) * f_, 3), round(c_["pos"][1] + (lon - c_["pos"][1]) * f_, 3)] for f_ in (0, 0.5, 1.0)]
                             c_["line_how"] = "edge"
                         else:
-                            ve_, vn_ = L.get("vel_kmh") or [0, 0]
+                            ve_, vn_ = (c_.get("vel") if ("L" in _DR and c_.get("vel")) else L.get("vel_kmh")) or [0, 0]      # draft L 2026-12-24
                             if math.hypot(ve_, vn_) >= 2:
                                 c_["line"] = [[round(c_["pos"][0] + vn_ * h_ / 110.57, 3), round(c_["pos"][1] + ve_ * h_ / kxp_, 3)] for h_ in (0, 0.5, 1.0)]
                 except Exception:
@@ -3150,6 +3162,10 @@ def main():
     move = ""
     if L.get("speed_kmh") and s_km is not None:           # 2026-11-26: no "moving NE at 6 km/h" when there is no lightning to move
         move = ", moving %s at %s km/h" % (L["heading_compass"], L["speed_kmh"])
+        if "L" in _DR and prim and not overhead_now:        # draft L 2026-12-24: the movement that decided this storm's verdict
+            _pm24 = prim.get("move") or {}
+            if _pm24.get("kmh") and _pm24.get("compass"):
+                move = ", moving %s at %s km/h" % (_pm24["compass"], _pm24["kmh"])
         if prim and not overhead_now: pass
         elif overhead_now and not s_noun.startswith("Storm cloud overhead"): move += ", over your home now"
         elif eta is not None: move += (", ETA ~%s min" % eta) if eta >= 2 else ", arriving now"
