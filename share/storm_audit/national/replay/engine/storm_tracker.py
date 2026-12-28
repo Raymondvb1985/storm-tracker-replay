@@ -385,7 +385,22 @@ def saws_warnings(lat, lon, errs):
         try:
             keep = []
             nowl = datetime.now(SAST).replace(tzinfo=None)
-            for r in json.loads(_get("https://www.weathersa.co.za/api/WarningAlerts", 25)):
+            try:
+                _wraw = _get("https://www.weathersa.co.za/api/WarningAlerts", 25)
+            except Exception as e_:                        # 2026-12-28: "nothing in force" now comes as HTTP 400 "No warnings found"
+                _wb = b""
+                try:
+                    if getattr(e_, "code", None) == 400:
+                        _wb = e_.read()
+                        if _wb[:2] == b"\x1f\x8b":
+                            import gzip
+                            _wb = gzip.decompress(_wb)
+                except Exception:
+                    _wb = b""
+                if b"No warnings found" not in _wb:
+                    raise
+                _wraw = b"[]"
+            for r in json.loads(_wraw):
                 try:
                     exp = datetime.strptime(str(r.get("expires"))[:19], "%Y-%m-%dT%H:%M:%S")
                     if exp < nowl:
