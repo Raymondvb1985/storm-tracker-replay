@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E,L,D"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E,L,D,OB"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 import math as _m24
 _TC, _TS = _m24.cos(_m24.radians(12.0)), _m24.sin(_m24.radians(12.0))      # draft T 2026-12-24
@@ -2922,6 +2922,24 @@ def main():
             L["track"] = ("Satellite: storm cloud over you, top %d C%s" % (
                 SAT["t15"], (", was %d C half an hour ago - growing very fast" % (SAT["t15"] + SAT["drop"])) if SAT["drop"] >= 25 else
                 " and growing fast" if SAT["grew"] else ""))
+    if "OB" in _DR and overhead_now and not sat_over and hail == "low":      # draft S 2026-12-28: "overhead" from the satellite lightning picture alone
+        _s_now = time.time()
+        _s_feed = bool(ws_sir and not L.get("stale") and ws_sir[2] <= _s_now - 30 * 60)
+        _s_kx = 111.32 * math.cos(math.radians(lat))
+        _s_d = min([math.hypot((q_[1] - lat) * 110.57, (q_[2] - lon) * _s_kx) for q_ in ws_sir[0]
+                    if _s_now - 30 * 60 <= q_[0] <= _s_now and abs(q_[1] - lat) < 0.6] or [999]) if _s_feed else 999
+        _s_rad = bool(saws and not saws.get("stale"))
+        _s_rk = saws.get("nearest_km") if (_s_rad and saws.get("nearest_km") is not None) else 999
+        _s_rh = bool(_s_rad and (saws.get("over_now") or saws.get("hit30")))
+        if _s_feed and _s_d > SIREN_IMM_KM and _s_rk > 10 and not _s_rh and not _r10 > 0:
+            overhead_now = False
+            L["over_unbacked"] = {"ground_km": None if _s_d >= 999 else round(_s_d, 1), "radar_km": None if _s_rk >= 999 else _s_rk}
+            for c_ in tracked:
+                if c_.get("kind") == "now":
+                    c_["kind"] = "near"; c_["stalled"] = True; c_["unbacked"] = True; c_["cpa_km"] = c_.get("km")
+                    c_["verdict"] = "satellite lightning close by, %d km away - not confirmed by ground strikes or radar" % (c_.get("km") or 0)
+            if "OB2" in _DR:                                  # variant S2: the unconfirmed cell is no storm of concern at all (stays Watch, no alert)
+                tracked = [c_ for c_ in tracked if not c_.get("unbacked")]; L["tracked"] = tracked
     # review 2026-11-26 (Home got two false SEVERE warnings at 20:43/20:59 for a dying storm "passing 10-15 km away in
     # 59 / 34 min"; nothing strong came within 22 km; and a single storm cannot be placed more than an hour ahead):
     #  - a near miss more than 60 min away is shown on the map but is not a storm of concern
