@@ -42,7 +42,7 @@ SIREN_REARM_MIN = 60  # one ordinary siren per storm period, another only after 
 # left alone; a source that is down or stale is not counted against the siren; a siren held back sounds on the next
 # alert that passes.
 SIREN_RADAR_KM = 25; SIREN_GROUND_KM = 25; SIREN_IMM_KM = 15
-DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E,L,D,PV,PG"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
+DRAFT = "R1,Hn,G,Q,N,V,W,F3,P,E,L,D"            # tracking drafts 2026-12-15, see review_2026-12-13_false/track/mkdraft.py
 _DR = set(DRAFT.split(","))
 import math as _m24
 _TC, _TS = _m24.cos(_m24.radians(12.0)), _m24.sin(_m24.radians(12.0))      # draft T 2026-12-24
@@ -2962,39 +2962,6 @@ def main():
     # Watch <-> Approaching 9 times in 70 min.  Once a storm has been announced the line is 90 min.
     _nm_max = 90 if st.get("ann_level", 0) >= 2 else 60
     tracked = [c_ for c_ in tracked_all if not (_nm(c_) and _eta(c_) > _nm_max and not c_.get("stalled"))]
-    if "PV" in _DR:                                                    # draft PV 2026-12-28: the path is verified before a notice
-        _pn = time.time(); _pkx = 111.32 * math.cos(math.radians(lat))
-        _pm = dict((k_, v_) for k_, v_ in (st.get("pv") or {}).items() if 0 <= _pn - v_[1] <= 7 * 60)
-        _p_rad = bool(saws and not saws.get("stale") and (saws.get("over_now") or saws.get("hit30") or saws.get("hit60")))
-        _p_feed = False
-        try: _p_feed = bool(ws_sir and not L.get("stale") and ws_sir[2] <= _pn - 30 * 60)
-        except Exception: _p_feed = False
-        _p_seen = {}
-        for c_ in tracked:
-            if c_.get("kind") == "now" or c_.get("stalled") or c_.get("held"):
-                continue
-            _pp = [p_ for p_ in (c_.get("near_pos"), c_.get("pos")) if p_]
-            if not _pp:
-                continue
-            _k8 = int(((math.degrees(math.atan2((_pp[0][1] - lon) * _pkx, (_pp[0][0] - lat) * 110.57)) + 360) % 360 + 22.5) // 45) % 8
-            _first = min([_pm[str(k_)][0] for k_ in (_k8, (_k8 + 1) % 8, (_k8 - 1) % 8) if str(k_) in _pm] + [_pn])
-            _p_seen[str(_k8)] = [min(_first, _p_seen.get(str(_k8), [_pn])[0]), _pn]
-            if not ((c_.get("km") or 0) > 20 and (c_.get("eta_min") is None or c_["eta_min"] > 30)) or _p_rad:
-                continue
-            if _pn - _first < 10 * 60:
-                c_["unverified"] = "path being checked (%d of 10 min)" % int((_pn - _first) / 60.0)
-            elif "PG" in _DR and _p_feed:
-                _g = sum(1 for q_ in ws_sir[0] if _pn - 30 * 60 <= q_[0] <= _pn and abs(q_[1] - _pp[0][0]) < 0.6
-                         and min(math.hypot((q_[1] - p_[0]) * 110.57, (q_[2] - p_[1]) * _pkx) for p_ in _pp) <= 30)
-                if _g < 1:
-                    c_["unverified"] = "satellite lightning only - no ground strike within 30 km of it in 30 min"
-        _pm.update(_p_seen); st["pv"] = _pm
-        if st.get("ann_level", 0) < 2 and any(c_.get("unverified") for c_ in tracked):
-            L["checking"] = [{"km": c_.get("km"), "compass": c_.get("compass"), "eta_min": c_.get("eta_min"), "kind": c_.get("kind"), "why": c_["unverified"]} for c_ in tracked if c_.get("unverified")]
-            tracked = [c_ for c_ in tracked if not c_.get("unverified")]
-            L["tracked"] = tracked
-        else:
-            for c_ in tracked: c_.pop("unverified", None)
     real_threat = overhead_now or any(((not _nm(c_)) or (_cpa(c_) <= 8 and _eta(c_) <= 30)) and not c_.get("stalled") for c_ in tracked)
     concern = bool(tracked) or overhead_now
     # review 2026-12-03: the Weather Service cells are RADAR cells - plain rain counts too.  On their own they raised
